@@ -106,6 +106,7 @@ def objects_js(scene: Scene, style: str = "realistic") -> str:
 
 
 def lights_js(scene: Scene) -> str:
+    """Kept for backwards compat / tests; compile_html uses preset lighting instead."""
     lines = []
     for l in scene.lights:
         c = f'"{l.color}"'
@@ -120,6 +121,79 @@ def lights_js(scene: Scene) -> str:
             lines.append(
                 f"{{ const L = new THREE.DirectionalLight({c}, {l.intensity}); "
                 f"L.position.set({x}, {y}, {z}); scene.add(L); }}")
+    return "\n      ".join(lines)
+
+
+def _shadow_config_js() -> str:
+    return (
+        "L.castShadow = true; "
+        "L.shadow.mapSize.setScalar(1024); "
+        "L.shadow.camera.near = 0.5; L.shadow.camera.far = 28; "
+        "L.shadow.camera.left = -7; L.shadow.camera.right = 7; "
+        "L.shadow.camera.top = 7; L.shadow.camera.bottom = -7; "
+        "L.shadow.bias = -0.001;"
+    )
+
+
+def _preset_lights_js(preset: str, shadows: bool) -> str:
+    """Return JS that adds preset lighting to the scene. Key light casts shadows if enabled."""
+    sc = _shadow_config_js() if shadows else ""
+
+    if preset == "soft":
+        # Hemisphere gives the diffuse overcast feel; dim directional provides gentle shadows
+        return (
+            'scene.add(new THREE.HemisphereLight("#b1e1ff", "#4a3828", 1.2));\n'
+            '      scene.add(new THREE.AmbientLight("#ffffff", 0.35));\n'
+            f'      {{ const L = new THREE.DirectionalLight("#ffffff", 0.25); '
+            f'L.position.set(3, 6, 3); {sc} scene.add(L); }}'
+        )
+
+    if preset == "neon":
+        # Synthwave: dark ambient + cyan/magenta/purple points
+        return (
+            'scene.add(new THREE.AmbientLight("#06060f", 0.4));\n'
+            '      { const L = new THREE.PointLight("#00ffff", 4.0); '
+            'L.position.set(-3, 2, 3); scene.add(L); }\n'
+            '      { const L = new THREE.PointLight("#ff00ff", 4.0); '
+            'L.position.set(3, -1, -2); scene.add(L); }\n'
+            '      { const L = new THREE.PointLight("#8800ff", 2.0); '
+            'L.position.set(0, 5, -3); scene.add(L); }'
+        )
+
+    if preset == "dramatic":
+        # Single hard key, barely-there fill, almost-black ambient
+        return (
+            f'{{ const L = new THREE.DirectionalLight("#fff4e8", 4.5); '
+            f'L.position.set(8, 10, 3); {sc} scene.add(L); }}\n'
+            '      { const L = new THREE.DirectionalLight("#1a2040", 0.15); '
+            'L.position.set(-8, -2, -5); scene.add(L); }\n'
+            '      scene.add(new THREE.AmbientLight("#020205", 0.08));'
+        )
+
+    # default: studio — 3-point (key + fill + rim + ambient)
+    return (
+        f'{{ const L = new THREE.DirectionalLight("#ffffff", 2.5); '
+        f'L.position.set(5, 8, 5); {sc} scene.add(L); }}\n'
+        '      { const L = new THREE.DirectionalLight("#b8d4ff", 0.4); '
+        'L.position.set(-5, 2, -3); scene.add(L); }\n'
+        '      { const L = new THREE.DirectionalLight("#ffeedd", 0.6); '
+        'L.position.set(-2, 4, -8); scene.add(L); }\n'
+        '      scene.add(new THREE.AmbientLight("#ffffff", 0.25));'
+    )
+
+
+def _accent_lights_js(scene: Scene) -> str:
+    """Emit only model-specified point lights at 70% intensity as colour accents."""
+    lines = []
+    for l in scene.lights:
+        if l.type == "point":
+            x, y, z = l.position
+            c = f'"{l.color}"'
+            intensity = round(l.intensity * 0.7, 3)
+            lines.append(
+                f"{{ const L = new THREE.PointLight({c}, {intensity}); "
+                f"L.position.set({x}, {y}, {z}); scene.add(L); }}"
+            )
     return "\n      ".join(lines)
 
 
@@ -223,11 +297,13 @@ TEMPLATE = """<!DOCTYPE html>
 <body>
 <script type="module">
   import * as THREE from 'three';
-  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-  import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-  import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-  import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+  import { OrbitControls }      from 'three/addons/controls/OrbitControls.js';
+  import { EffectComposer }     from 'three/addons/postprocessing/EffectComposer.js';
+  import { RenderPass }         from 'three/addons/postprocessing/RenderPass.js';
+  import { UnrealBloomPass }    from 'three/addons/postprocessing/UnrealBloomPass.js';
+  import { OutputPass }         from 'three/addons/postprocessing/OutputPass.js';
   import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+  import { RoomEnvironment }    from 'three/addons/environments/RoomEnvironment.js';
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('__BG__');
@@ -239,9 +315,17 @@ TEMPLATE = """<!DOCTYPE html>
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping        = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
+  renderer.outputColorSpace   = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled  = __USE_SHADOWS__;
+  renderer.shadowMap.type     = THREE.PCFSoftShadowMap;
   document.body.appendChild(renderer.domElement);
+
+  // ---- environment map: gives metals/glass real reflections ----
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -249,42 +333,57 @@ TEMPLATE = """<!DOCTYPE html>
   const group = new THREE.Group();
   scene.add(group);
 
-  // ---- lights ----
-      __LIGHTS__
+  // ---- lighting preset ----
+      __PRESET_LIGHTS__
+
+  // ---- model accent point-lights ----
+      __ACCENT_LIGHTS__
 
   // ---- objects ----
       __OBJECTS__
 
-  // ---- auto-frame camera to scene ----
-  const box = new THREE.Box3().setFromObject(group);
-  if (!box.isEmpty()) {
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z) || 1;
-    const fov = camera.fov * (Math.PI / 180);
-    const dist = (maxDim / 2) / Math.tan(fov / 2) * 1.6;
-    camera.position.set(center.x + dist * 0.7,
-                        center.y + dist * 0.45,
-                        center.z + dist);
-    camera.near = dist / 100;
-    camera.far = dist * 100;
-    camera.updateProjectionMatrix();
-    controls.target.copy(center);
-    controls.update();
+  // ---- shadow casting on every mesh ----
+  if (__USE_SHADOWS__) {
+    group.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   }
 
-  // ---- bloom post-processing ----
-  const USE_BLOOM = __USE_BLOOM__;
+  // ---- auto-frame camera + contact-shadow ground plane ----
+  const _box = new THREE.Box3().setFromObject(group);
+  if (!_box.isEmpty()) {
+    const _sz  = _box.getSize(new THREE.Vector3());
+    const _ctr = _box.getCenter(new THREE.Vector3());
+    const maxDim = Math.max(_sz.x, _sz.y, _sz.z) || 1;
+    const fov  = camera.fov * (Math.PI / 180);
+    const dist = (maxDim / 2) / Math.tan(fov / 2) * 1.6;
+    camera.position.set(_ctr.x + dist * 0.7, _ctr.y + dist * 0.45, _ctr.z + dist);
+    camera.near = dist / 100;
+    camera.far  = dist * 100;
+    camera.updateProjectionMatrix();
+    controls.target.copy(_ctr);
+    controls.update();
+
+    if (__USE_SHADOWS__) {
+      const gnd = new THREE.Mesh(
+        new THREE.PlaneGeometry(maxDim * 8, maxDim * 8),
+        new THREE.ShadowMaterial({ opacity: 0.35, transparent: true })
+      );
+      gnd.rotation.x    = -Math.PI / 2;
+      gnd.position.y    = _box.min.y - 0.005;
+      gnd.receiveShadow = true;
+      scene.add(gnd);
+    }
+  }
+
+  // ---- bloom + output post-processing ----
+  const USE_BLOOM     = __USE_BLOOM__;
   const BLOOM_STRENGTH = __BLOOM_STRENGTH__;
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(
+  composer.addPass(new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    BLOOM_STRENGTH,
-    0.4,   // radius
-    0.0    // threshold (0 = everything blooms a little)
-  );
-  composer.addPass(bloom);
+    BLOOM_STRENGTH, 0.4, 0.0
+  ));
+  composer.addPass(new OutputPass());
 
   const clock = new THREE.Clock();
   function animate() {
@@ -309,14 +408,23 @@ TEMPLATE = """<!DOCTYPE html>
 """
 
 
-def compile_html(scene: Scene, glow: bool = True, glow_strength: float = 0.9, style: str = "realistic") -> str:
+def compile_html(
+    scene: Scene,
+    glow: bool = True,
+    glow_strength: float = 0.9,
+    style: str = "realistic",
+    lighting: str = "studio",
+    shadows: bool = True,
+) -> str:
     html = TEMPLATE
-    html = html.replace("__BG__", scene.background)
-    html = html.replace("__LIGHTS__", lights_js(scene))
-    html = html.replace("__OBJECTS__", objects_js(scene, style))
-    html = html.replace("__ANIM__", animation_js(scene.animation))
-    html = html.replace("__USE_BLOOM__", "true" if glow else "false")
+    html = html.replace("__BG__",            scene.background)
+    html = html.replace("__PRESET_LIGHTS__", _preset_lights_js(lighting, shadows))
+    html = html.replace("__ACCENT_LIGHTS__", _accent_lights_js(scene))
+    html = html.replace("__OBJECTS__",       objects_js(scene, style))
+    html = html.replace("__ANIM__",          animation_js(scene.animation))
+    html = html.replace("__USE_BLOOM__",     "true" if glow else "false")
     html = html.replace("__BLOOM_STRENGTH__", str(float(glow_strength)))
+    html = html.replace("__USE_SHADOWS__",   "true" if shadows else "false")
     return html
 
 

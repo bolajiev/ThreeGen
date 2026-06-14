@@ -54,7 +54,8 @@ EXAMPLES = [
 _NESTED_SPHERE_PATTERNS = ("wireframe sphere inside", "sphere inside", "nested sphere")
 
 
-def generate(prompt: str, glow: bool, glow_strength: float, style: str, motion: str):
+def generate(prompt: str, glow: bool, glow_strength: float, style: str, motion: str,
+             lighting: str, shadows: bool):
     prompt = (prompt or "").strip()
     if not prompt:
         return gr.update(), gr.update(), gr.update(), "Type a prompt first.", None
@@ -63,9 +64,7 @@ def generate(prompt: str, glow: bool, glow_strength: float, style: str, motion: 
 
     lo = prompt.lower()
 
-    # Fix 4: route nested-sphere prompts to the hardcoded template
     if any(pat in lo for pat in _NESTED_SPHERE_PATTERNS):
-        from scene import Light, Animation
         scene = build_scene({
             "background": "#0b0e14",
             "objects": [o.model_dump() for o in TEMPLATES["nested_spheres"]({})],
@@ -77,7 +76,6 @@ def generate(prompt: str, glow: bool, glow_strength: float, style: str, motion: 
         })
         note = "Template (nested spheres)."
     else:
-        # Fix 3: generate, then reroll once if the output is unparseable
         try:
             if os.environ.get("MOCK"):
                 raw = mock_scene_json(prompt)
@@ -103,13 +101,14 @@ def generate(prompt: str, glow: bool, glow_strength: float, style: str, motion: 
 
     if motion != "auto":
         scene.animation.type = motion
-    html = compile_html(scene, glow=glow, glow_strength=glow_strength, style=style)
+    html = compile_html(scene, glow=glow, glow_strength=glow_strength,
+                        style=style, lighting=lighting, shadows=shadows)
     pretty = json.dumps(scene.model_dump(), indent=2)
     return iframe(html), html, pretty, note, scene
 
 
-# Fix 2: lightweight recompile from cached scene (no LLM call)
-def rerender(scene, glow: bool, glow_strength: float, style: str, motion: str):
+def rerender(scene, glow: bool, glow_strength: float, style: str, motion: str,
+             lighting: str, shadows: bool):
     if scene is None:
         return gr.update(), gr.update(), "Generate a scene first."
     if motion != "auto":
@@ -117,7 +116,8 @@ def rerender(scene, glow: bool, glow_strength: float, style: str, motion: str):
         s.animation.type = motion
     else:
         s = scene
-    html = compile_html(s, glow=glow, glow_strength=glow_strength, style=style)
+    html = compile_html(s, glow=glow, glow_strength=glow_strength,
+                        style=style, lighting=lighting, shadows=shadows)
     return iframe(html), html, "Re-rendered."
 
 
@@ -157,6 +157,11 @@ with gr.Blocks(title="ThreeGen", theme=gr.themes.Soft()) as demo:
                 motion = gr.Dropdown(
                     ["auto", "none", "rotate", "float", "orbit"],
                     value="auto", label="Motion")
+            with gr.Row():
+                lighting = gr.Dropdown(
+                    ["studio", "soft", "neon", "dramatic"],
+                    value="studio", label="Lighting")
+                shadows = gr.Checkbox(label="Shadows", value=True)
             gr.Examples(examples=EXAMPLES, inputs=prompt)
             status = gr.Markdown("")
 
@@ -175,16 +180,18 @@ with gr.Blocks(title="ThreeGen", theme=gr.themes.Soft()) as demo:
 
     scene_state = gr.State(None)
 
-    gen_inputs = [prompt, glow, glow_strength, style, motion]
+    gen_inputs  = [prompt, glow, glow_strength, style, motion, lighting, shadows]
     gen_outputs = [preview, code, scene_json, status, scene_state]
     btn.click(generate, gen_inputs, gen_outputs)
     prompt.submit(generate, gen_inputs, gen_outputs)
     demo.load(_initial, None, gen_outputs)
 
-    re_inputs = [scene_state, glow, glow_strength, style, motion]
+    re_inputs  = [scene_state, glow, glow_strength, style, motion, lighting, shadows]
     re_outputs = [preview, code, status]
     style.change(rerender, re_inputs, re_outputs)
     motion.change(rerender, re_inputs, re_outputs)
+    lighting.change(rerender, re_inputs, re_outputs)
+    shadows.change(rerender, re_inputs, re_outputs)
     glow.change(rerender, re_inputs, re_outputs)
     glow_strength.change(rerender, re_inputs, re_outputs)
 
