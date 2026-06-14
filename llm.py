@@ -24,27 +24,41 @@ log = logging.getLogger(__name__)
 SYSTEM = """You convert a short scene description into a JSON scene graph for a 3D renderer.
 Output ONLY valid JSON. No markdown, no comments, no prose, no code fences.
 
-Schema:
+Schema — primitive object:
 {
   "background": "#RRGGBB",
   "objects": [
     {
       "shape": "box|sphere|cylinder|cone|torus|torusKnot|plane|tetrahedron|icosahedron|dodecahedron|octahedron|capsule|ring|circle|tube|roundedBox",
       "position": [x, y, z],
-      "rotation": [x, y, z],          // radians, optional
-      "scale": [x, y, z],             // optional
+      "rotation": [x, y, z],
+      "scale": [x, y, z],
       "color": "#RRGGBB",
       "material": "standard|basic|phong|wireframe",
-      "metalness": 0.0-1.0,           // optional
-      "roughness": 0.0-1.0,           // optional
-      "emissive": "#RRGGBB",          // optional
-      "params": { }                   // shape sizes, e.g. {"radius":0.6,"tube":0.2}
+      "metalness": 0.0-1.0,
+      "roughness": 0.0-1.0,
+      "emissive": "#RRGGBB",
+      "params": {}
     }
   ],
   "lights": [
     {"type": "ambient|directional|point", "color": "#RRGGBB", "intensity": 1.0, "position": [x, y, z]}
   ],
   "animation": {"type": "none|rotate|float|orbit", "speed": 1.0, "axis": "x|y|z"}
+}
+
+For stars, badges, shields, hearts, hexagons, coins, logos, or emblems use an EXTRUDE object instead:
+{
+  "type": "extrude",
+  "shape": "star|heart|hexagon|badge|shield",
+  "depth": 0.2,
+  "bevel": true,
+  "color": "#RRGGBB",
+  "material": "standard",
+  "metalness": 0.0-1.0,
+  "roughness": 0.0-1.0,
+  "emissive": "#RRGGBB",
+  "position": [x, y, z]
 }
 
 Keep scenes small (1-4 objects). Center the composition near the origin."""
@@ -166,6 +180,36 @@ FEWSHOT = [
             {"type": "directional", "intensity": 1.3, "position": [5, 8, 6]},
         ],
         "animation": {"type": "rotate", "speed": 0.8, "axis": "y"},
+    })},
+    {"role": "user", "content": "a gold star badge"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#1a1205",
+        "objects": [{
+            "type": "extrude", "shape": "star", "depth": 0.3, "bevel": True,
+            "color": "#ffd700", "material": "standard",
+            "metalness": 0.9, "roughness": 0.2, "emissive": "#332200",
+            "position": [0, 0, 0],
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.3},
+            {"type": "directional", "color": "#fff8e0", "intensity": 2.0, "position": [3, 5, 4]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.6, "axis": "y"},
+    })},
+    {"role": "user", "content": "a shield emblem"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#0d1117",
+        "objects": [{
+            "type": "extrude", "shape": "shield", "depth": 0.25, "bevel": True,
+            "color": "#3a6bc4", "material": "standard",
+            "metalness": 0.5, "roughness": 0.3, "emissive": "#061833",
+            "position": [0, 0, 0],
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.4},
+            {"type": "directional", "color": "#ffffff", "intensity": 1.8, "position": [4, 6, 3]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
     })},
 ]
 

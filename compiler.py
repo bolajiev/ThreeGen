@@ -7,9 +7,10 @@ and the "copy code" tab, so what the user sees is exactly what they copy.
 from __future__ import annotations
 
 import base64
-from typing import Any
+from typing import Any, Dict
 
-from scene import Animation, LayoutGrid, LayoutRow, LayoutStack, Obj, Scene, _shape_extent
+from scene import (Animation, ExtrudeNode, LayoutGrid, LayoutRow, LayoutStack,
+                   Obj, Scene, _shape_extent)
 
 
 def _col_str(color: str) -> str:
@@ -91,17 +92,20 @@ def material_js(o: Obj, style: str = "realistic") -> str:
 
 def objects_js(scene: Scene, style: str = "realistic") -> str:
     lines = []
-    for i, o in enumerate(_flatten(scene.objects)):
-        px, py, pz = o.position
-        rx, ry, rz = o.rotation
-        sx, sy, sz = o.scale
-        lines += [
-            f"const mesh{i} = new THREE.Mesh({geometry_js(o)}, {material_js(o, style)});",
-            f"mesh{i}.position.set({px}, {py}, {pz});",
-            f"mesh{i}.rotation.set({rx}, {ry}, {rz});",
-            f"mesh{i}.scale.set({sx}, {sy}, {sz});",
-            f"group.add(mesh{i});",
-        ]
+    for i, node in enumerate(_flatten(scene.objects)):
+        if isinstance(node, ExtrudeNode):
+            lines.extend(extrude_js(node, i, style))
+        else:
+            px, py, pz = node.position
+            rx, ry, rz = node.rotation
+            sx, sy, sz = node.scale
+            lines += [
+                f"const mesh{i} = new THREE.Mesh({geometry_js(node)}, {material_js(node, style)});",
+                f"mesh{i}.position.set({px}, {py}, {pz});",
+                f"mesh{i}.rotation.set({rx}, {ry}, {rz});",
+                f"mesh{i}.scale.set({sx}, {sy}, {sz});",
+                f"group.add(mesh{i});",
+            ]
     return "\n      ".join(lines)
 
 
@@ -210,12 +214,137 @@ def animation_js(a: Animation) -> str:
     return ""
 
 
+# ---- Extrude shape-path library ----
+# Each function returns a list of JS lines that build `const _shp = new THREE.Shape(); ...`
+# All paths are defined in a unit-scale coordinate space (max extent ~2 units) so that
+# bevel values (0.03) and depth (node.depth) are scale-consistent across all shapes.
+# geometry.center() + uniform scale to 1.5 normalise every shape to the same apparent size.
+
+def _shp_star() -> list:
+    return [
+        "const _shp = new THREE.Shape();",
+        "const _outerR = 1.0, _innerR = 0.4, _pts = 5;",
+        "for (let _i = 0; _i < _pts * 2; _i++) {",
+        "  const _r = _i % 2 === 0 ? _outerR : _innerR;",
+        "  const _a = (_i / (_pts * 2)) * Math.PI * 2 - Math.PI / 2;",
+        "  _shp[_i === 0 ? 'moveTo' : 'lineTo'](Math.cos(_a) * _r, Math.sin(_a) * _r);",
+        "}",
+        "_shp.closePath();",
+    ]
+
+
+def _shp_heart() -> list:
+    # Original Three.js docs heart path scaled by 1/50 → fits in ~[-0.6,1.6] × [0,1.9]
+    return [
+        "const _shp = new THREE.Shape();",
+        "_shp.moveTo(0.5, 0.5);",
+        "_shp.bezierCurveTo(0.5, 0.5, 0.4, 0, 0, 0);",
+        "_shp.bezierCurveTo(-0.6, 0, -0.6, 0.7, -0.6, 0.7);",
+        "_shp.bezierCurveTo(-0.6, 1.1, -0.2, 1.54, 0.5, 1.9);",
+        "_shp.bezierCurveTo(1.2, 1.54, 1.6, 1.1, 1.6, 0.7);",
+        "_shp.bezierCurveTo(1.6, 0.7, 1.6, 0, 1.0, 0);",
+        "_shp.bezierCurveTo(0.7, 0, 0.5, 0.5, 0.5, 0.5);",
+    ]
+
+
+def _shp_hexagon() -> list:
+    return [
+        "const _shp = new THREE.Shape();",
+        "for (let _i = 0; _i < 6; _i++) {",
+        "  const _a = (Math.PI / 3) * _i + Math.PI / 6;",  # flat-top orientation
+        "  _shp[_i === 0 ? 'moveTo' : 'lineTo'](Math.cos(_a), Math.sin(_a));",
+        "}",
+        "_shp.closePath();",
+    ]
+
+
+def _shp_badge() -> list:
+    # Rounded rectangle — w=1.6, h=1.0, corner radius=0.25
+    return [
+        "const _shp = new THREE.Shape();",
+        "const _bw = 1.6, _bh = 1.0, _br = 0.25;",
+        "const _bx = -_bw / 2, _by = -_bh / 2;",
+        "_shp.moveTo(_bx, _by + _br);",
+        "_shp.lineTo(_bx, _by + _bh - _br);",
+        "_shp.quadraticCurveTo(_bx, _by + _bh, _bx + _br, _by + _bh);",
+        "_shp.lineTo(_bx + _bw - _br, _by + _bh);",
+        "_shp.quadraticCurveTo(_bx + _bw, _by + _bh, _bx + _bw, _by + _bh - _br);",
+        "_shp.lineTo(_bx + _bw, _by + _br);",
+        "_shp.quadraticCurveTo(_bx + _bw, _by, _bx + _bw - _br, _by);",
+        "_shp.lineTo(_bx + _br, _by);",
+        "_shp.quadraticCurveTo(_bx, _by, _bx, _by + _br);",
+    ]
+
+
+def _shp_shield() -> list:
+    # Heraldic heater shield: flat top, two curved sides, tapers to bottom point
+    # x ∈ [-1, 1], y ∈ [-1.3, 1.0]
+    return [
+        "const _shp = new THREE.Shape();",
+        "_shp.moveTo(-1.0, 1.0);",
+        "_shp.lineTo( 1.0, 1.0);",
+        "_shp.lineTo( 1.0, 0.2);",
+        "_shp.quadraticCurveTo( 1.0, -0.8,  0.0, -1.3);",
+        "_shp.quadraticCurveTo(-1.0, -0.8, -1.0,  0.2);",
+        "_shp.lineTo(-1.0, 1.0);",
+    ]
+
+
+SHAPE_LIBRARY: Dict[str, Any] = {
+    "star":    _shp_star,
+    "heart":   _shp_heart,
+    "hexagon": _shp_hexagon,
+    "badge":   _shp_badge,
+    "shield":  _shp_shield,
+}
+
+
+def extrude_js(node: ExtrudeNode, idx: int, style: str = "realistic") -> list:
+    """Return JS lines for one extruded shape mesh, self-contained in a block scope."""
+    shape_fn = SHAPE_LIBRARY.get(node.shape, _shp_badge)
+    # Duck-type: ExtrudeNode has the same material fields as Obj
+    mat = material_js(node, style)  # type: ignore[arg-type]
+    bevel = "true" if node.bevel else "false"
+    depth = node.depth
+    px, py, pz = node.position
+    rx, ry, rz = node.rotation
+    sx, sy, sz = node.scale
+
+    lines = ["{  // extrude: " + node.shape]
+    lines.extend("  " + l for l in shape_fn())
+    lines += [
+        f"  const _geo = new THREE.ExtrudeGeometry(_shp, {{",
+        f"    depth: {depth}, bevelEnabled: {bevel},",
+        f"    bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 3,",
+        f"    curveSegments: 12, steps: 1",
+        f"  }});",
+        f"  _geo.center();",
+        f"  _geo.computeBoundingBox();",
+        f"  const _mxdim = Math.max(",
+        f"    _geo.boundingBox.max.x - _geo.boundingBox.min.x,",
+        f"    _geo.boundingBox.max.y - _geo.boundingBox.min.y,",
+        f"    _geo.boundingBox.max.z - _geo.boundingBox.min.z",
+        f"  ) || 1;",
+        f"  const _nsc = 1.5 / _mxdim;",
+        f"  _geo.scale(_nsc, _nsc, _nsc);",
+        f"  const mesh{idx} = new THREE.Mesh(_geo, {mat});",
+        f"  mesh{idx}.position.set({px}, {py}, {pz});",
+        f"  mesh{idx}.rotation.set({rx}, {ry}, {rz});",
+        f"  mesh{idx}.scale.set({sx}, {sy}, {sz});",
+        f"  group.add(mesh{idx});",
+        "}",
+    ]
+    return lines
+
+
 # ---- Layout resolver: flattens containers into positioned Obj list ----
 
 def _node_axis_size(node: Any, axis: int) -> float:
     """Estimate the bounding-box size of a node along one axis (0=x,1=y,2=z)."""
     if isinstance(node, Obj):
         return _shape_extent(node.shape, node.params)[axis]
+    if isinstance(node, ExtrudeNode):
+        return 1.5  # normalised to 1.5-unit max dimension at render time
     if isinstance(node, LayoutStack):
         ai = {"x": 0, "y": 1, "z": 2}.get(node.axis, 1)
         sizes = [_node_axis_size(c, ai) for c in node.children]
@@ -224,10 +353,10 @@ def _node_axis_size(node: Any, axis: int) -> float:
 
 
 def _flatten(items: list, ox: float = 0.0, oy: float = 0.0, oz: float = 0.0) -> list:
-    """Recursively resolve layout containers into a flat list of positioned Obj."""
+    """Recursively resolve layout containers into a flat list of positioned leaf nodes."""
     result = []
     for item in items:
-        if isinstance(item, Obj):
+        if isinstance(item, (Obj, ExtrudeNode)):
             result.append(item.model_copy(update={
                 "position": [item.position[0] + ox,
                              item.position[1] + oy,
