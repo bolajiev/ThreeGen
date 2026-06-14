@@ -49,7 +49,7 @@ EXAMPLES = [
 ]
 
 
-def generate(prompt: str, use_mock: bool):
+def generate(prompt: str, use_mock: bool, glow: bool, glow_strength: float):
     prompt = (prompt or "").strip()
     if not prompt:
         return gr.update(), gr.update(), gr.update(), "Type a prompt first."
@@ -70,7 +70,7 @@ def generate(prompt: str, use_mock: bool):
             note = f"Model error, used mock fallback. ({type(e).__name__})"
 
     scene = build_scene(extract_json(raw))
-    html = compile_html(scene)
+    html = compile_html(scene, glow=glow, glow_strength=glow_strength)
     pretty = json.dumps(scene.model_dump(), indent=2)
     return iframe(html), html, pretty, note
 
@@ -98,6 +98,9 @@ with gr.Blocks(title="ThreeGen", theme=gr.themes.Soft()) as demo:
             with gr.Row():
                 btn = gr.Button("Generate", variant="primary")
                 mock = gr.Checkbox(label="Mock (no GPU)", value=False)
+            with gr.Row():
+                glow = gr.Checkbox(label="Glow", value=True)
+                glow_strength = gr.Slider(0.0, 2.0, value=0.9, step=0.1, label="Glow strength")
             gr.Examples(examples=EXAMPLES, inputs=prompt)
             status = gr.Markdown("")
 
@@ -115,8 +118,8 @@ with gr.Blocks(title="ThreeGen", theme=gr.themes.Soft()) as demo:
         scene_json = gr.Code(language="json", label="scene graph")
 
     outputs = [preview, code, scene_json, status]
-    btn.click(generate, [prompt, mock], outputs)
-    prompt.submit(generate, [prompt, mock], outputs)
+    btn.click(generate, [prompt, mock, glow, glow_strength], outputs)
+    prompt.submit(generate, [prompt, mock, glow, glow_strength], outputs)
     demo.load(_initial, None, outputs)
 
 

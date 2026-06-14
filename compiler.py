@@ -161,11 +161,13 @@ TEMPLATE = """<!DOCTYPE html>
       __OBJECTS__
 
   // ---- bloom post-processing ----
+  const USE_BLOOM = __USE_BLOOM__;
+  const BLOOM_STRENGTH = __BLOOM_STRENGTH__;
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.9,   // strength
+    BLOOM_STRENGTH,
     0.4,   // radius
     0.0    // threshold (0 = everything blooms a little)
   );
@@ -177,7 +179,8 @@ TEMPLATE = """<!DOCTYPE html>
     const t = clock.getElapsedTime();
       __ANIM__
     controls.update();
-    composer.render();
+    if (USE_BLOOM) composer.render();
+    else renderer.render(scene, camera);
   }
   animate();
 
@@ -193,12 +196,14 @@ TEMPLATE = """<!DOCTYPE html>
 """
 
 
-def compile_html(scene: Scene) -> str:
+def compile_html(scene: Scene, glow: bool = True, glow_strength: float = 0.9) -> str:
     html = TEMPLATE
     html = html.replace("__BG__", scene.background)
     html = html.replace("__LIGHTS__", lights_js(scene))
     html = html.replace("__OBJECTS__", objects_js(scene))
     html = html.replace("__ANIM__", animation_js(scene.animation))
+    html = html.replace("__USE_BLOOM__", "true" if glow else "false")
+    html = html.replace("__BLOOM_STRENGTH__", str(float(glow_strength)))
     return html
 
 
