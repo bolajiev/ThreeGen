@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 SHAPES = {
     "box", "sphere", "cylinder", "cone", "torus", "torusKnot", "plane",
     "tetrahedron", "icosahedron", "dodecahedron", "octahedron",
+    "capsule", "ring", "circle", "tube", "roundedBox",
 }
 MATERIALS = {"standard", "basic", "phong", "wireframe"}
 LIGHT_TYPES = {"ambient", "directional", "point"}
@@ -51,6 +52,16 @@ def _shape_extent(shape: str, params: Dict[str, float]) -> tuple:
         return (d, d, d)
     if shape == "plane":
         return (p("width", 5.0), 0.01, p("height", 5.0))
+    if shape == "capsule":
+        d = p("radius", 0.4) * 2
+        return (d, p("length", 1.0) + d, d)
+    if shape in ("ring", "circle"):
+        r = p("outerRadius", p("radius", 0.6)) * 2
+        return (r, 0.01, r)
+    if shape == "tube":
+        return (1.0, 1.5, 1.0)
+    if shape == "roundedBox":
+        return (p("width", 1.0), p("height", 1.0), p("depth", 1.0))
     return (1.0, 1.0, 1.0)
 
 

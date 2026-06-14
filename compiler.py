@@ -45,6 +45,25 @@ def geometry_js(o: Obj) -> str:
     }
     if s in poly:
         return f"new THREE.{poly[s]}({g('radius', 0.6)}, 0)"
+    if s == "capsule":
+        return f"new THREE.CapsuleGeometry({g('radius', 0.4)}, {g('length', 1.0)}, 8, 16)"
+    if s == "ring":
+        return f"new THREE.RingGeometry({g('innerRadius', 0.3)}, {g('outerRadius', 0.6)}, 32)"
+    if s == "circle":
+        return f"new THREE.CircleGeometry({g('radius', 0.6)}, 32)"
+    if s == "tube":
+        r = g('radius', 0.1)
+        return (
+            f"(()=>{{ const _c=new THREE.CatmullRomCurve3(["
+            f"new THREE.Vector3(-0.4,-0.6,0),"
+            f"new THREE.Vector3(0.4,-0.2,0),"
+            f"new THREE.Vector3(-0.4,0.2,0),"
+            f"new THREE.Vector3(0.4,0.6,0)"
+            f"]); return new THREE.TubeGeometry(_c,64,{r},12,false); }})()"
+        )
+    if s == "roundedBox":
+        return (f"new RoundedBoxGeometry({g('width', 1.0)}, {g('height', 1.0)}, "
+                f"{g('depth', 1.0)}, 4, {g('radius', 0.1)})")
     return "new THREE.BoxGeometry(1, 1, 1)"
 
 
@@ -207,6 +226,7 @@ TEMPLATE = """<!DOCTYPE html>
   import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
   import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
   import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+  import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('__BG__');

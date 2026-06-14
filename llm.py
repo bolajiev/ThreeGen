@@ -29,7 +29,7 @@ Schema:
   "background": "#RRGGBB",
   "objects": [
     {
-      "shape": "box|sphere|cylinder|cone|torus|torusKnot|plane|tetrahedron|icosahedron|dodecahedron|octahedron",
+      "shape": "box|sphere|cylinder|cone|torus|torusKnot|plane|tetrahedron|icosahedron|dodecahedron|octahedron|capsule|ring|circle|tube|roundedBox",
       "position": [x, y, z],
       "rotation": [x, y, z],          // radians, optional
       "scale": [x, y, z],             // optional
@@ -126,6 +126,46 @@ FEWSHOT = [
             {"type": "directional", "intensity": 1.3, "position": [5, 8, 6]},
         ],
         "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
+    })},
+    {"role": "user", "content": "a cute capsule character with a rounded body"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#0d1b2a",
+        "objects": [
+            {"shape": "capsule", "color": "#ff6b6b", "emissive": "#330000", "material": "standard",
+             "metalness": 0.1, "roughness": 0.5, "position": [0, 0, 0],
+             "params": {"radius": 0.35, "length": 0.6}},
+            {"shape": "sphere", "color": "#ffe8cc", "material": "standard",
+             "metalness": 0.0, "roughness": 0.8, "position": [0, 0.72, 0],
+             "params": {"radius": 0.28}},
+        ],
+        "lights": [
+            {"type": "ambient", "intensity": 0.5},
+            {"type": "directional", "intensity": 1.3, "position": [5, 8, 6]},
+        ],
+        "animation": {"type": "float", "speed": 1.0, "axis": "y"},
+    })},
+    {"role": "user", "content": "a stack of soft rounded boxes"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#0b0e14",
+        "objects": [{
+            "type": "stack", "axis": "y", "gap": 0.08,
+            "children": [
+                {"shape": "roundedBox", "color": "#ff9f43", "material": "standard",
+                 "metalness": 0.1, "roughness": 0.4,
+                 "params": {"width": 1.2, "height": 0.4, "depth": 1.2, "radius": 0.12}},
+                {"shape": "roundedBox", "color": "#ee5a24", "material": "standard",
+                 "metalness": 0.1, "roughness": 0.4,
+                 "params": {"width": 1.0, "height": 0.4, "depth": 1.0, "radius": 0.12}},
+                {"shape": "roundedBox", "color": "#c0392b", "material": "standard",
+                 "metalness": 0.1, "roughness": 0.4,
+                 "params": {"width": 0.8, "height": 0.4, "depth": 0.8, "radius": 0.12}},
+            ],
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.5},
+            {"type": "directional", "intensity": 1.3, "position": [5, 8, 6]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.8, "axis": "y"},
     })},
 ]
 
