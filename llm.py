@@ -35,6 +35,7 @@ Schema — primitive object:
       "scale": [x, y, z],
       "color": "#RRGGBB",
       "material": "standard|basic|phong|wireframe",
+      "preset": "gold|chrome|glass|neon|matte|plastic",
       "metalness": 0.0-1.0,
       "roughness": 0.0-1.0,
       "emissive": "#RRGGBB",
@@ -54,12 +55,20 @@ For stars, badges, shields, hearts, hexagons, coins, logos, or emblems use an EX
   "depth": 0.2,
   "bevel": true,
   "color": "#RRGGBB",
-  "material": "standard",
+  "preset": "gold|chrome|glass|neon|matte|plastic",
   "metalness": 0.0-1.0,
   "roughness": 0.0-1.0,
   "emissive": "#RRGGBB",
   "position": [x, y, z]
 }
+
+Material preset notes:
+- gold/chrome: use for shiny metallic looks; color overrides the base hue
+- glass: transparent refractive; color adds a tint
+- neon: glowing edge; set color to the desired glow color
+- matte: no shine, soft diffuse
+- plastic: slight sheen, clearcoat
+Omit preset to use metalness/roughness directly.
 
 Keep scenes small (1-4 objects). Center the composition near the origin."""
 
@@ -210,6 +219,50 @@ FEWSHOT = [
             {"type": "directional", "color": "#ffffff", "intensity": 1.8, "position": [4, 6, 3]},
         ],
         "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
+    })},
+    {"role": "user", "content": "a glass star badge"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#0a0a18",
+        "objects": [{
+            "type": "extrude", "shape": "star", "depth": 0.25, "bevel": True,
+            "color": "#aaddff", "preset": "glass",
+            "position": [0, 0, 0],
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.6},
+            {"type": "directional", "color": "#ffffff", "intensity": 2.0, "position": [5, 8, 4]},
+            {"type": "point", "color": "#88ccff", "intensity": 1.5, "position": [-3, 2, 3]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
+    })},
+    {"role": "user", "content": "a neon glowing shield"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#050508",
+        "objects": [{
+            "type": "extrude", "shape": "shield", "depth": 0.2, "bevel": True,
+            "color": "#ff2266", "preset": "neon",
+            "position": [0, 0, 0],
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.1},
+            {"type": "point", "color": "#ff2266", "intensity": 3.0, "position": [0, 1, 2]},
+        ],
+        "animation": {"type": "float", "speed": 1.0, "axis": "y"},
+    })},
+    {"role": "user", "content": "a chrome hexagon"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#1a1a2e",
+        "objects": [{
+            "type": "extrude", "shape": "hexagon", "depth": 0.3, "bevel": True,
+            "color": "#ffffff", "preset": "chrome",
+            "position": [0, 0, 0],
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.4},
+            {"type": "directional", "color": "#ffffff", "intensity": 2.5, "position": [4, 6, 3]},
+            {"type": "point", "color": "#88aaff", "intensity": 1.0, "position": [-3, 2, 2]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.6, "axis": "y"},
     })},
 ]
 

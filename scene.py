@@ -23,6 +23,7 @@ SHAPES = {
 }
 EXTRUDE_SHAPES = {"star", "heart", "hexagon", "badge", "shield"}
 MATERIALS = {"standard", "basic", "phong", "wireframe"}
+PRESET_NAMES = {"gold", "chrome", "glass", "neon", "matte", "plastic"}
 LIGHT_TYPES = {"ambient", "directional", "point"}
 ANIM_TYPES = {"none", "rotate", "float", "orbit"}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -141,6 +142,7 @@ class Obj(BaseModel):
     scale: List[float] = Field(default_factory=lambda: [1.0, 1.0, 1.0])
     color: str = "#88ccff"
     material: str = "standard"
+    preset: Optional[str] = None
     metalness: float = 0.3
     roughness: float = 0.4
     emissive: str = "#000000"
@@ -157,6 +159,14 @@ class Obj(BaseModel):
     def _material(cls, v: Any) -> str:
         v = str(v)
         return v if v in MATERIALS else "standard"
+
+    @field_validator("preset")
+    @classmethod
+    def _preset_field(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        v = str(v).lower().strip()
+        return v if v in PRESET_NAMES else None
 
     @field_validator("position", "rotation", "scale")
     @classmethod
@@ -364,6 +374,7 @@ class ExtrudeNode(BaseModel):
     bevel: bool = True
     color: str = "#88ccff"
     material: str = "standard"
+    preset: Optional[str] = None
     metalness: float = 0.3
     roughness: float = 0.4
     emissive: str = "#000000"
@@ -396,6 +407,14 @@ class ExtrudeNode(BaseModel):
     def _material(cls, v: Any) -> str:
         v = str(v)
         return v if v in MATERIALS else "standard"
+
+    @field_validator("preset")
+    @classmethod
+    def _preset_field(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        v = str(v).lower().strip()
+        return v if v in PRESET_NAMES else None
 
     @field_validator("metalness", "roughness")
     @classmethod

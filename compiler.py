@@ -69,6 +69,51 @@ def geometry_js(o: Obj) -> str:
     return "new THREE.BoxGeometry(1, 1, 1)"
 
 
+def _preset_mat_js(node) -> str | None:
+    """Return a JS material string for a named preset, or None if no preset is set.
+
+    color override: if node.color differs from the default (#88ccff), use it;
+    otherwise fall back to each preset's canonical color so it looks right out of the box.
+    For neon, node.color is the emissive glow color regardless.
+    """
+    preset = getattr(node, "preset", None)
+    if not preset:
+        return None
+    col = _col_str(node.color)
+    has_custom = node.color != "#88ccff"
+
+    if preset == "gold":
+        c = col if has_custom else _col_str("#ffd700")
+        return (f"new THREE.MeshPhysicalMaterial({{ color: {c}, "
+                f"metalness: 1.0, roughness: 0.25, clearcoat: 1.0, clearcoatRoughness: 0.1 }})")
+
+    if preset == "chrome":
+        c = col if has_custom else _col_str("#ffffff")
+        return (f"new THREE.MeshPhysicalMaterial({{ color: {c}, "
+                f"metalness: 1.0, roughness: 0.05, clearcoat: 1.0, clearcoatRoughness: 0.05 }})")
+
+    if preset == "glass":
+        return (f"new THREE.MeshPhysicalMaterial({{ color: {col}, "
+                f"metalness: 0.0, roughness: 0.05, "
+                f"transmission: 1.0, thickness: 0.5, ior: 1.5, "
+                f"transparent: true, opacity: 1.0 }})")
+
+    if preset == "neon":
+        return (f"new THREE.MeshStandardMaterial({{ "
+                f"color: new THREE.Color('#000000'), "
+                f"emissive: {col}, emissiveIntensity: 2.0 }})")
+
+    if preset == "matte":
+        return (f"new THREE.MeshStandardMaterial({{ color: {col}, "
+                f"metalness: 0.0, roughness: 0.9 }})")
+
+    if preset == "plastic":
+        return (f"new THREE.MeshPhysicalMaterial({{ color: {col}, "
+                f"metalness: 0.0, roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.3 }})")
+
+    return None
+
+
 def material_js(o: Obj, style: str = "realistic") -> str:
     col = _col_str(o.color)
     emi = _col_str(o.emissive)
@@ -79,6 +124,10 @@ def material_js(o: Obj, style: str = "realistic") -> str:
     if style == "flat":
         return (f"new THREE.MeshStandardMaterial({{ color: {col}, emissive: {emi}, "
                 f"metalness: {o.metalness}, roughness: {o.roughness}, flatShading: true }})")
+    # Preset overrides per-object material field in realistic mode
+    preset_mat = _preset_mat_js(o)
+    if preset_mat:
+        return preset_mat
     # realistic — honour per-object material field
     if o.material == "basic":
         return f"new THREE.MeshBasicMaterial({{ color: {col} }})"
