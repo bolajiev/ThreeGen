@@ -97,6 +97,36 @@ FEWSHOT = [
         ],
         "animation": {"type": "float", "speed": 0.8, "axis": "y"},
     })},
+    {"role": "user", "content": "a classic burger"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#1a1209",
+        "objects": [{
+            "type": "stack",
+            "axis": "y",
+            "gap": 0.02,
+            "children": [
+                {"shape": "sphere",   "color": "#c8a96e", "params": {"radius": 0.45}},
+                {"shape": "cylinder", "color": "#3a8a3a", "params": {"radiusTop": 0.52, "radiusBottom": 0.52, "height": 0.1}},
+                {"shape": "cylinder", "color": "#5a3a1a", "params": {"radiusTop": 0.5, "radiusBottom": 0.5, "height": 0.18}},
+                {"shape": "cylinder", "color": "#c8a96e", "params": {"radiusTop": 0.52, "radiusBottom": 0.55, "height": 0.32}},
+            ]
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.5},
+            {"type": "directional", "intensity": 1.3, "position": [5, 8, 6]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.8, "axis": "y"},
+    })},
+    {"role": "user", "content": "build me a snowman"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#0d1b2a",
+        "template": {"name": "snowman", "color_body": "#e8e8e8", "color_hat": "#1a1a1a"},
+        "lights": [
+            {"type": "ambient", "intensity": 0.5},
+            {"type": "directional", "intensity": 1.3, "position": [5, 8, 6]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
+    })},
 ]
 
 _tok = None

@@ -7,8 +7,9 @@ and the "copy code" tab, so what the user sees is exactly what they copy.
 from __future__ import annotations
 
 import base64
+from typing import Any
 
-from scene import Animation, Obj, Scene
+from scene import Animation, LayoutGrid, LayoutRow, LayoutStack, Obj, Scene, _shape_extent
 
 
 def _hex0x(color: str) -> str:
@@ -70,7 +71,7 @@ def material_js(o: Obj, style: str = "realistic") -> str:
 
 def objects_js(scene: Scene, style: str = "realistic") -> str:
     lines = []
-    for i, o in enumerate(scene.objects):
+    for i, o in enumerate(_flatten(scene.objects)):
         px, py, pz = o.position
         rx, ry, rz = o.rotation
         sx, sy, sz = o.scale
@@ -113,6 +114,71 @@ def animation_js(a: Animation) -> str:
         return (f"group.rotation.y += 0.01 * {a.speed}; "
                 f"group.position.x = Math.sin(t * {a.speed}) * 0.5;")
     return ""
+
+
+# ---- Layout resolver: flattens containers into positioned Obj list ----
+
+def _node_axis_size(node: Any, axis: int) -> float:
+    """Estimate the bounding-box size of a node along one axis (0=x,1=y,2=z)."""
+    if isinstance(node, Obj):
+        return _shape_extent(node.shape, node.params)[axis]
+    if isinstance(node, LayoutStack):
+        ai = {"x": 0, "y": 1, "z": 2}.get(node.axis, 1)
+        sizes = [_node_axis_size(c, ai) for c in node.children]
+        return sum(sizes) + max(0, len(sizes) - 1) * node.gap if sizes else 1.0
+    return 1.0
+
+
+def _flatten(items: list, ox: float = 0.0, oy: float = 0.0, oz: float = 0.0) -> list:
+    """Recursively resolve layout containers into a flat list of positioned Obj."""
+    result = []
+    for item in items:
+        if isinstance(item, Obj):
+            result.append(item.model_copy(update={
+                "position": [item.position[0] + ox,
+                             item.position[1] + oy,
+                             item.position[2] + oz]
+            }))
+        elif isinstance(item, LayoutStack):
+            result.extend(_flatten_stack(item, ox, oy, oz))
+        elif isinstance(item, LayoutRow):
+            # Row = stack along x
+            fake = LayoutStack(axis="x", gap=item.gap,
+                               position=item.position, children=item.children)
+            result.extend(_flatten_stack(fake, ox, oy, oz))
+        elif isinstance(item, LayoutGrid):
+            result.extend(_flatten_grid(item, ox, oy, oz))
+    return result
+
+
+def _flatten_stack(stack: LayoutStack, ox: float, oy: float, oz: float) -> list:
+    ai = {"x": 0, "y": 1, "z": 2}.get(stack.axis, 1)
+    base = [stack.position[0] + ox, stack.position[1] + oy, stack.position[2] + oz]
+    sizes = [_node_axis_size(c, ai) for c in stack.children]
+    total = sum(sizes) + max(0, len(sizes) - 1) * stack.gap
+    cursor = -total / 2.0
+    result = []
+    for child, size in zip(stack.children, sizes):
+        off = list(base)
+        off[ai] += cursor + size / 2.0
+        cursor += size + stack.gap
+        result.extend(_flatten([child], *off))
+    return result
+
+
+def _flatten_grid(grid: LayoutGrid, ox: float, oy: float, oz: float) -> list:
+    base = [grid.position[0] + ox, grid.position[1] + oy, grid.position[2] + oz]
+    cols = max(1, grid.cols)
+    rows = (len(grid.children) + cols - 1) // cols
+    sx = -(cols - 1) * grid.gap_x / 2.0
+    sz = -(rows - 1) * grid.gap_z / 2.0
+    result = []
+    for i, child in enumerate(grid.children):
+        off = [base[0] + sx + (i % cols) * grid.gap_x,
+               base[1],
+               base[2] + sz + (i // cols) * grid.gap_z]
+        result.extend(_flatten([child], *off))
+    return result
 
 
 TEMPLATE = """<!DOCTYPE html>
