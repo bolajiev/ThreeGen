@@ -26,6 +26,74 @@ LIGHT_TYPES = {"ambient", "directional", "point"}
 ANIM_TYPES = {"none", "rotate", "float", "orbit"}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
+# ---- Color normalisation (Fix 1) ----
+
+_SYNONYMS: Dict[str, str] = {
+    "electric blue": "#7df9ff", "electricblue": "#7df9ff",
+    "neon green": "#39ff14",   "neongreen": "#39ff14",
+    "neon": "#39ff14",
+    "neon blue": "#4d4dff",    "neonblue": "#4d4dff",
+    "neon red": "#ff3131",     "neonred": "#ff3131",
+    "neon pink": "#ff6ec7",    "neonpink": "#ff6ec7",
+    "neon yellow": "#ffff00",  "neonyellow": "#ffff00",
+    "neon orange": "#ff6600",  "neonorange": "#ff6600",
+}
+
+_CSS_COLORS: frozenset = frozenset({
+    "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige",
+    "bisque", "black", "blanchedalmond", "blue", "blueviolet", "brown",
+    "burlywood", "cadetblue", "chartreuse", "chocolate", "coral",
+    "cornflowerblue", "cornsilk", "crimson", "cyan", "darkblue", "darkcyan",
+    "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki",
+    "darkmagenta", "darkolivegreen", "darkorange", "darkorchid", "darkred",
+    "darksalmon", "darkseagreen", "darkslateblue", "darkslategray",
+    "darkslategrey", "darkturquoise", "darkviolet", "deeppink", "deepskyblue",
+    "dimgray", "dimgrey", "dodgerblue", "firebrick", "floralwhite",
+    "forestgreen", "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod",
+    "gray", "green", "greenyellow", "grey", "honeydew", "hotpink",
+    "indianred", "indigo", "ivory", "khaki", "lavender", "lavenderblush",
+    "lawngreen", "lemonchiffon", "lightblue", "lightcoral", "lightcyan",
+    "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey",
+    "lightpink", "lightsalmon", "lightseagreen", "lightskyblue",
+    "lightslategray", "lightslategrey", "lightsteelblue", "lightyellow",
+    "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine",
+    "mediumblue", "mediumorchid", "mediumpurple", "mediumseagreen",
+    "mediumslateblue", "mediumspringgreen", "mediumturquoise",
+    "mediumvioletred", "midnightblue", "mintcream", "mistyrose", "moccasin",
+    "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange",
+    "orangered", "orchid", "palegoldenrod", "palegreen", "paleturquoise",
+    "palevioletred", "papayawhip", "peachpuff", "peru", "pink", "plum",
+    "powderblue", "purple", "red", "rosybrown", "royalblue", "saddlebrown",
+    "salmon", "sandybrown", "seagreen", "seashell", "sienna", "silver",
+    "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen",
+    "steelblue", "tan", "teal", "thistle", "tomato", "turquoise", "violet",
+    "wheat", "white", "whitesmoke", "yellow", "yellowgreen",
+})
+
+_HEX_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+_RGB_HSL_RE = re.compile(
+    r"^(rgb|hsl)a?\(\s*[\d.]+%?\s*,\s*[\d.]+%?\s*,\s*[\d.]+%?\s*(?:,\s*[\d.]+)?\s*\)$"
+)
+
+
+def _sanitize_color(v: str, default: str = "#888888") -> str:
+    """Accept hex, rgb/hsl(), CSS/X11 names, and synonym map. Reject anything else."""
+    v = str(v).strip()
+    lo = v.lower()
+    if lo in _SYNONYMS:
+        return _SYNONYMS[lo]
+    collapsed = lo.replace(" ", "").replace("-", "")
+    if collapsed in _SYNONYMS:
+        return _SYNONYMS[collapsed]
+    if _HEX_RE.match(v):
+        return v
+    if _RGB_HSL_RE.match(lo):
+        return lo
+    if collapsed in _CSS_COLORS:
+        return collapsed
+    log.warning("Unknown color %r, using default %s", v, default)
+    return default
+
 
 def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
@@ -106,10 +174,8 @@ class Obj(BaseModel):
     @field_validator("color", "emissive")
     @classmethod
     def _hex(cls, v: Any, info) -> str:
-        v = str(v)
-        if HEX.match(v):
-            return v
-        return "#88ccff" if info.field_name == "color" else "#000000"
+        default = "#88ccff" if info.field_name == "color" else "#000000"
+        return _sanitize_color(str(v), default)
 
     @field_validator("metalness", "roughness")
     @classmethod
@@ -147,8 +213,7 @@ class Light(BaseModel):
     @field_validator("color")
     @classmethod
     def _hex(cls, v: Any) -> str:
-        v = str(v)
-        return v if HEX.match(v) else "#ffffff"
+        return _sanitize_color(str(v), "#ffffff")
 
     @field_validator("intensity")
     @classmethod
@@ -345,10 +410,22 @@ def _template_tree(params: Dict[str, Any]) -> List[Obj]:
     ]
 
 
+def _template_nested_spheres(params: Dict[str, Any]) -> List[Obj]:
+    inner = params.get("color_inner", "red")
+    outer = params.get("color_outer", "blue")
+    return [
+        Obj(shape="sphere", color=outer, material="wireframe",
+            position=[0, 0, 0], params={"radius": 0.8}),
+        Obj(shape="sphere", color=inner, material="wireframe",
+            position=[0, 0, 0], params={"radius": 0.45}),
+    ]
+
+
 TEMPLATES: Dict[str, Any] = {
-    "burger":  _template_burger,
-    "snowman": _template_snowman,
-    "tree":    _template_tree,
+    "burger":         _template_burger,
+    "snowman":        _template_snowman,
+    "tree":           _template_tree,
+    "nested_spheres": _template_nested_spheres,
 }
 
 
@@ -361,8 +438,7 @@ class Scene(BaseModel):
     @field_validator("background")
     @classmethod
     def _bg(cls, v: Any) -> str:
-        v = str(v)
-        return v if HEX.match(v) else "#0b0e14"
+        return _sanitize_color(str(v), "#0b0e14")
 
     @field_validator("objects", mode="before")
     @classmethod

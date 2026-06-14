@@ -15,7 +15,7 @@ import gradio as gr
 
 from compiler import compile_html, iframe
 from llm import MAX_PROMPT_CHARS, mock_scene_json, run_llm
-from scene import build_scene, extract_json
+from scene import TEMPLATES, build_scene, extract_json
 
 logging.basicConfig(
     level=logging.INFO,
@@ -51,34 +51,81 @@ EXAMPLES = [
 ]
 
 
+_NESTED_SPHERE_PATTERNS = ("wireframe sphere inside", "sphere inside", "nested sphere")
+
+
 def generate(prompt: str, glow: bool, glow_strength: float, style: str, motion: str):
     prompt = (prompt or "").strip()
     if not prompt:
-        return gr.update(), gr.update(), gr.update(), "Type a prompt first."
+        return gr.update(), gr.update(), gr.update(), "Type a prompt first.", None
     if len(prompt) > MAX_PROMPT_CHARS:
-        return gr.update(), gr.update(), gr.update(), f"Prompt too long — keep it under {MAX_PROMPT_CHARS} chars."
+        return gr.update(), gr.update(), gr.update(), f"Prompt too long — keep it under {MAX_PROMPT_CHARS} chars.", None
 
-    try:
-        raw = mock_scene_json(prompt) if os.environ.get("MOCK") else _generate_json(prompt)
-        note = "Rendered."
-    except Exception as e:
-        log.error("LLM error, falling back to mock: %s", e, exc_info=True)
-        raw = mock_scene_json(prompt)
-        note = f"Fallback ({type(e).__name__})."
+    lo = prompt.lower()
 
-    scene = build_scene(extract_json(raw))
+    # Fix 4: route nested-sphere prompts to the hardcoded template
+    if any(pat in lo for pat in _NESTED_SPHERE_PATTERNS):
+        from scene import Light, Animation
+        scene = build_scene({
+            "background": "#0b0e14",
+            "objects": [o.model_dump() for o in TEMPLATES["nested_spheres"]({})],
+            "lights": [
+                {"type": "ambient", "intensity": 0.5},
+                {"type": "directional", "intensity": 1.3, "position": [5, 8, 6]},
+            ],
+            "animation": {"type": "rotate", "speed": 0.8, "axis": "y"},
+        })
+        note = "Template (nested spheres)."
+    else:
+        # Fix 3: generate, then reroll once if the output is unparseable
+        try:
+            if os.environ.get("MOCK"):
+                raw = mock_scene_json(prompt)
+            else:
+                raw = _generate_json(prompt)
+                if extract_json(raw) is None:
+                    log.warning("Bad JSON on first attempt — retrying")
+                    raw = _generate_json(prompt)
+            note = "Rendered."
+        except Exception as e:
+            log.error("LLM error, falling back to mock: %s", e, exc_info=True)
+            raw = mock_scene_json(prompt)
+            note = f"Fallback ({type(e).__name__})."
+
+        parsed = extract_json(raw)
+        if parsed is None:
+            log.warning("Both LLM attempts returned bad JSON — using mock")
+            raw = mock_scene_json(prompt)
+            note = "Fallback (bad JSON)."
+            parsed = extract_json(raw)
+
+        scene = build_scene(parsed)
+
     if motion != "auto":
         scene.animation.type = motion
     html = compile_html(scene, glow=glow, glow_strength=glow_strength, style=style)
     pretty = json.dumps(scene.model_dump(), indent=2)
-    return iframe(html), html, pretty, note
+    return iframe(html), html, pretty, note, scene
+
+
+# Fix 2: lightweight recompile from cached scene (no LLM call)
+def rerender(scene, glow: bool, glow_strength: float, style: str, motion: str):
+    if scene is None:
+        return gr.update(), gr.update(), "Generate a scene first."
+    if motion != "auto":
+        s = scene.model_copy(deep=True)
+        s.animation.type = motion
+    else:
+        s = scene
+    html = compile_html(s, glow=glow, glow_strength=glow_strength, style=style)
+    return iframe(html), html, "Re-rendered."
 
 
 def _initial():
     raw = mock_scene_json("a glass torus knot floating in the dark")
     scene = build_scene(extract_json(raw))
     html = compile_html(scene)
-    return iframe(html), html, json.dumps(scene.model_dump(), indent=2), "Demo scene."
+    return iframe(html), html, json.dumps(scene.model_dump(), indent=2), "Demo scene.", scene
 
 
 _LOGO = os.path.exists("logo.png")
@@ -126,10 +173,20 @@ with gr.Blocks(title="ThreeGen", theme=gr.themes.Soft()) as demo:
     with gr.Accordion("Scene JSON (raw model output)", open=False):
         scene_json = gr.Code(language="json", label="scene graph")
 
-    outputs = [preview, code, scene_json, status]
-    btn.click(generate, [prompt, glow, glow_strength, style, motion], outputs)
-    prompt.submit(generate, [prompt, glow, glow_strength, style, motion], outputs)
-    demo.load(_initial, None, outputs)
+    scene_state = gr.State(None)
+
+    gen_inputs = [prompt, glow, glow_strength, style, motion]
+    gen_outputs = [preview, code, scene_json, status, scene_state]
+    btn.click(generate, gen_inputs, gen_outputs)
+    prompt.submit(generate, gen_inputs, gen_outputs)
+    demo.load(_initial, None, gen_outputs)
+
+    re_inputs = [scene_state, glow, glow_strength, style, motion]
+    re_outputs = [preview, code, status]
+    style.change(rerender, re_inputs, re_outputs)
+    motion.change(rerender, re_inputs, re_outputs)
+    glow.change(rerender, re_inputs, re_outputs)
+    glow_strength.change(rerender, re_inputs, re_outputs)
 
 
 if __name__ == "__main__":

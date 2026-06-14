@@ -12,8 +12,9 @@ from typing import Any
 from scene import Animation, LayoutGrid, LayoutRow, LayoutStack, Obj, Scene, _shape_extent
 
 
-def _hex0x(color: str) -> str:
-    return "0x" + color[1:]
+def _col_str(color: str) -> str:
+    """Wrap a sanitized color value for JS: 'new THREE.Color("<value>")'."""
+    return f'new THREE.Color("{color}")'
 
 
 def geometry_js(o: Obj) -> str:
@@ -68,8 +69,8 @@ def geometry_js(o: Obj) -> str:
 
 
 def material_js(o: Obj, style: str = "realistic") -> str:
-    col = _hex0x(o.color)
-    emi = _hex0x(o.emissive)
+    col = _col_str(o.color)
+    emi = _col_str(o.emissive)
     if style == "wireframe":
         return f"new THREE.MeshStandardMaterial({{ color: {col}, wireframe: true }})"
     if style == "toon":
@@ -107,7 +108,7 @@ def objects_js(scene: Scene, style: str = "realistic") -> str:
 def lights_js(scene: Scene) -> str:
     lines = []
     for l in scene.lights:
-        c = _hex0x(l.color)
+        c = f'"{l.color}"'
         x, y, z = l.position
         if l.type == "ambient":
             lines.append(f"scene.add(new THREE.AmbientLight({c}, {l.intensity}));")
