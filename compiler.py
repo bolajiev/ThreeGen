@@ -1,0 +1,195 @@
+"""
+Deterministic compiler: validated Scene -> clean, standalone Three.js HTML.
+
+The SAME html string is used for both the live preview (wrapped in an iframe)
+and the "copy code" tab, so what the user sees is exactly what they copy.
+"""
+from __future__ import annotations
+
+import base64
+
+from scene import Animation, Obj, Scene
+
+
+def _hex0x(color: str) -> str:
+    return "0x" + color[1:]
+
+
+def geometry_js(o: Obj) -> str:
+    p = o.params or {}
+    def g(k: str, d: float) -> float:
+        return float(p.get(k, d))
+
+    s = o.shape
+    if s == "box":
+        return f"new THREE.BoxGeometry({g('width', 1)}, {g('height', 1)}, {g('depth', 1)})"
+    if s == "sphere":
+        return f"new THREE.SphereGeometry({g('radius', 0.6)}, 32, 16)"
+    if s == "cylinder":
+        return (f"new THREE.CylinderGeometry({g('radiusTop', 0.5)}, "
+                f"{g('radiusBottom', 0.5)}, {g('height', 1)}, 32)")
+    if s == "cone":
+        return f"new THREE.ConeGeometry({g('radius', 0.5)}, {g('height', 1)}, 32)"
+    if s == "torus":
+        return f"new THREE.TorusGeometry({g('radius', 0.5)}, {g('tube', 0.2)}, 16, 48)"
+    if s == "torusKnot":
+        return f"new THREE.TorusKnotGeometry({g('radius', 0.5)}, {g('tube', 0.15)}, 100, 16)"
+    if s == "plane":
+        return f"new THREE.PlaneGeometry({g('width', 5)}, {g('height', 5)})"
+    poly = {
+        "tetrahedron": "TetrahedronGeometry",
+        "icosahedron": "IcosahedronGeometry",
+        "dodecahedron": "DodecahedronGeometry",
+        "octahedron": "OctahedronGeometry",
+    }
+    if s in poly:
+        return f"new THREE.{poly[s]}({g('radius', 0.6)}, 0)"
+    return "new THREE.BoxGeometry(1, 1, 1)"
+
+
+def material_js(o: Obj) -> str:
+    col = _hex0x(o.color)
+    emi = _hex0x(o.emissive)
+    if o.material == "basic":
+        return f"new THREE.MeshBasicMaterial({{ color: {col} }})"
+    if o.material == "phong":
+        return f"new THREE.MeshPhongMaterial({{ color: {col}, emissive: {emi}, shininess: 80 }})"
+    if o.material == "wireframe":
+        return f"new THREE.MeshStandardMaterial({{ color: {col}, wireframe: true }})"
+    return (f"new THREE.MeshStandardMaterial({{ color: {col}, emissive: {emi}, "
+            f"metalness: {o.metalness}, roughness: {o.roughness} }})")
+
+
+def objects_js(scene: Scene) -> str:
+    lines = []
+    for i, o in enumerate(scene.objects):
+        px, py, pz = o.position
+        rx, ry, rz = o.rotation
+        sx, sy, sz = o.scale
+        lines += [
+            f"const mesh{i} = new THREE.Mesh({geometry_js(o)}, {material_js(o)});",
+            f"mesh{i}.position.set({px}, {py}, {pz});",
+            f"mesh{i}.rotation.set({rx}, {ry}, {rz});",
+            f"mesh{i}.scale.set({sx}, {sy}, {sz});",
+            f"group.add(mesh{i});",
+        ]
+    return "\n      ".join(lines)
+
+
+def lights_js(scene: Scene) -> str:
+    lines = []
+    for l in scene.lights:
+        c = _hex0x(l.color)
+        x, y, z = l.position
+        if l.type == "ambient":
+            lines.append(f"scene.add(new THREE.AmbientLight({c}, {l.intensity}));")
+        elif l.type == "point":
+            lines.append(
+                f"{{ const L = new THREE.PointLight({c}, {l.intensity}); "
+                f"L.position.set({x}, {y}, {z}); scene.add(L); }}")
+        else:
+            lines.append(
+                f"{{ const L = new THREE.DirectionalLight({c}, {l.intensity}); "
+                f"L.position.set({x}, {y}, {z}); scene.add(L); }}")
+    return "\n      ".join(lines)
+
+
+def animation_js(a: Animation) -> str:
+    if a.type == "none":
+        return ""
+    if a.type == "rotate":
+        return f"group.rotation.{a.axis} += 0.01 * {a.speed};"
+    if a.type == "float":
+        return f"group.position.y = Math.sin(t * {a.speed}) * 0.3;"
+    if a.type == "orbit":
+        return (f"group.rotation.y += 0.01 * {a.speed}; "
+                f"group.position.x = Math.sin(t * {a.speed}) * 0.5;")
+    return ""
+
+
+TEMPLATE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ThreeGen preview</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: __BG__; }
+  canvas { display: block; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+  import * as THREE from 'three';
+  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('__BG__');
+
+  const camera = new THREE.PerspectiveCamera(
+    50, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(3, 2, 4);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  document.body.appendChild(renderer.domElement);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+
+  const group = new THREE.Group();
+  scene.add(group);
+
+  // ---- lights ----
+      __LIGHTS__
+
+  // ---- objects ----
+      __OBJECTS__
+
+  const clock = new THREE.Clock();
+  function animate() {
+    requestAnimationFrame(animate);
+    const t = clock.getElapsedTime();
+      __ANIM__
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+</script>
+</body>
+</html>
+"""
+
+
+def compile_html(scene: Scene) -> str:
+    html = TEMPLATE
+    html = html.replace("__BG__", scene.background)
+    html = html.replace("__LIGHTS__", lights_js(scene))
+    html = html.replace("__OBJECTS__", objects_js(scene))
+    html = html.replace("__ANIM__", animation_js(scene.animation))
+    return html
+
+
+def iframe(html: str, height: int = 460) -> str:
+    """Wrap the standalone HTML as a data-URI iframe for gr.HTML preview."""
+    b64 = base64.b64encode(html.encode("utf-8")).decode("ascii")
+    return (
+        f'<iframe src="data:text/html;base64,{b64}" '
+        f'style="width:100%;height:{height}px;border:0;border-radius:12px;" '
+        f'sandbox="allow-scripts allow-same-origin"></iframe>'
+    )

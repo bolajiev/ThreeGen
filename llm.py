@@ -1,0 +1,179 @@
+"""
+Small-model layer. Default: Qwen/Qwen2.5-Coder-1.5B-Instruct.
+
+Swap MODEL_ID to Qwen2.5-Coder-0.5B-Instruct (smaller, stronger "build small"
+pitch) or -3B-Instruct (safety net) via env var. The model only ever emits the
+scene JSON defined in scene.py — never raw Three.js.
+
+UPGRADE PATH (recommended for reliability): replace the free-form generate()
+with grammar-constrained decoding (outlines / xgrammar / llguidance) bound to
+the Scene schema, so output is *guaranteed* valid JSON. See CLAUDE_CODE_BRIEF.md.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+
+MODEL_ID = os.environ.get("MODEL_ID", "Qwen/Qwen2.5-Coder-1.5B-Instruct")
+MAX_PROMPT_CHARS = int(os.environ.get("MAX_PROMPT_CHARS", "500"))
+
+log = logging.getLogger(__name__)
+
+SYSTEM = """You convert a short scene description into a JSON scene graph for a 3D renderer.
+Output ONLY valid JSON. No markdown, no comments, no prose, no code fences.
+
+Schema:
+{
+  "background": "#RRGGBB",
+  "objects": [
+    {
+      "shape": "box|sphere|cylinder|cone|torus|torusKnot|plane|tetrahedron|icosahedron|dodecahedron|octahedron",
+      "position": [x, y, z],
+      "rotation": [x, y, z],          // radians, optional
+      "scale": [x, y, z],             // optional
+      "color": "#RRGGBB",
+      "material": "standard|basic|phong|wireframe",
+      "metalness": 0.0-1.0,           // optional
+      "roughness": 0.0-1.0,           // optional
+      "emissive": "#RRGGBB",          // optional
+      "params": { }                   // shape sizes, e.g. {"radius":0.6,"tube":0.2}
+    }
+  ],
+  "lights": [
+    {"type": "ambient|directional|point", "color": "#RRGGBB", "intensity": 1.0, "position": [x, y, z]}
+  ],
+  "animation": {"type": "none|rotate|float|orbit", "speed": 1.0, "axis": "x|y|z"}
+}
+
+Keep scenes small (1-4 objects). Center the composition near the origin."""
+
+FEWSHOT = [
+    {"role": "user", "content": "a glowing green icosahedron floating in the dark"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#05060a",
+        "objects": [{
+            "shape": "icosahedron", "color": "#39ff14", "material": "standard",
+            "metalness": 0.2, "roughness": 0.3, "emissive": "#0a3a0a",
+            "position": [0, 0, 0], "params": {"radius": 0.8}
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.4},
+            {"type": "point", "color": "#39ff14", "intensity": 2.0, "position": [2, 2, 2]}
+        ],
+        "animation": {"type": "float", "speed": 1.2, "axis": "y"}
+    })},
+]
+
+_tok = None
+_model = None
+_device = None
+_lock = threading.Lock()
+
+
+def _load():
+    global _tok, _model, _device
+    with _lock:
+        if _model is None:
+            import torch
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+            log.info("Loading model %s", MODEL_ID)
+            _device = "cuda" if torch.cuda.is_available() else "cpu"
+            _tok = AutoTokenizer.from_pretrained(MODEL_ID)
+            _model = AutoModelForCausalLM.from_pretrained(
+                MODEL_ID, torch_dtype=torch.bfloat16
+            ).to(_device)
+            log.info("Model loaded on %s", _device)
+    return _tok, _model, _device
+
+
+def run_llm(prompt: str, max_new_tokens: int = 512) -> str:
+    """Generate raw text (expected to be a JSON object) from the model."""
+    if len(prompt) > MAX_PROMPT_CHARS:
+        prompt = prompt[:MAX_PROMPT_CHARS]
+        log.warning("Prompt truncated to %d chars", MAX_PROMPT_CHARS)
+
+    tok, model, device = _load()
+
+    messages = [{"role": "system", "content": SYSTEM}, *FEWSHOT,
+                {"role": "user", "content": prompt}]
+    text = tok.apply_chat_template(
+        messages, tokenize=False, add_generation_prompt=True)
+    inputs = tok(text, return_tensors="pt").to(device)
+
+    out = model.generate(
+        **inputs,
+        max_new_tokens=max_new_tokens,
+        do_sample=True,
+        temperature=0.4,
+        top_p=0.9,
+        pad_token_id=tok.eos_token_id,
+    )
+    gen = out[0][inputs.input_ids.shape[1]:]
+    result = tok.decode(gen, skip_special_tokens=True)
+    log.info("Generated %d chars for prompt: %.60s", len(result), prompt)
+    return result
+
+
+def mock_scene_json(prompt: str) -> str:
+    """Deterministic, no-GPU generator so the UI can be built/tested fast."""
+    p = (prompt or "").lower()
+
+    color = "#88ccff"
+    if "neon" in p or "green" in p:
+        color = "#39ff14"
+    elif "red" in p:
+        color = "#ff4444"
+    elif "gold" in p or "yellow" in p:
+        color = "#ffcc33"
+    elif "purple" in p or "violet" in p:
+        color = "#9b59ff"
+
+    material = "standard"
+    if "glass" in p:
+        material = "phong"
+    elif "wire" in p:
+        material = "wireframe"
+
+    shape = "box"
+    for key, val in [
+        ("torusknot", "torusKnot"), ("knot", "torusKnot"),
+        ("torus", "torus"), ("donut", "torus"),
+        ("sphere", "sphere"), ("ball", "sphere"),
+        ("cone", "cone"), ("cylinder", "cylinder"),
+        ("ico", "icosahedron"), ("dodeca", "dodecahedron"),
+        ("octa", "octahedron"), ("cube", "box"),
+    ]:
+        if key in p:
+            shape = val
+            break
+
+    anim = "rotate"
+    if "float" in p:
+        anim = "float"
+    elif "still" in p or "static" in p:
+        anim = "none"
+    elif "orbit" in p:
+        anim = "orbit"
+
+    objects = [{"shape": shape, "color": color, "material": material,
+                "position": [0, 0, 0]}]
+    if "tree" in p:
+        objects = [
+            {"shape": "cone", "color": "#2e8b57", "position": [0, 0.6, 0],
+             "params": {"radius": 0.7, "height": 1.4}},
+            {"shape": "cylinder", "color": "#8b5a2b", "position": [0, -0.4, 0],
+             "params": {"radiusTop": 0.15, "radiusBottom": 0.2, "height": 0.8}},
+        ]
+
+    scene = {
+        "background": "#0b0e14",
+        "objects": objects,
+        "lights": [
+            {"type": "ambient", "intensity": 0.5},
+            {"type": "directional", "intensity": 1.1, "position": [5, 8, 6]},
+        ],
+        "animation": {"type": anim, "speed": 1.0, "axis": "y"},
+    }
+    return json.dumps(scene)
