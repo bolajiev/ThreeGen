@@ -168,6 +168,24 @@ TEMPLATE = """<!DOCTYPE html>
   // ---- objects ----
       __OBJECTS__
 
+  // ---- auto-frame camera to scene ----
+  const box = new THREE.Box3().setFromObject(group);
+  if (!box.isEmpty()) {
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    const fov = camera.fov * (Math.PI / 180);
+    const dist = (maxDim / 2) / Math.tan(fov / 2) * 1.6;
+    camera.position.set(center.x + dist * 0.7,
+                        center.y + dist * 0.45,
+                        center.z + dist);
+    camera.near = dist / 100;
+    camera.far = dist * 100;
+    camera.updateProjectionMatrix();
+    controls.target.copy(center);
+    controls.update();
+  }
+
   // ---- bloom post-processing ----
   const USE_BLOOM = __USE_BLOOM__;
   const BLOOM_STRENGTH = __BLOOM_STRENGTH__;

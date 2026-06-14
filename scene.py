@@ -210,6 +210,6 @@ def build_scene(data: Optional[dict]) -> Scene:
         log.warning("build_scene: no lights, inserting defaults")
         scene.lights = [
             Light(type="ambient", intensity=0.5),
-            Light(type="directional", intensity=1.1, position=[5, 8, 6]),
+            Light(type="directional", intensity=1.3, position=[5, 8, 6]),
         ]
     return scene

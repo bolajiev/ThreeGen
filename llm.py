@@ -16,7 +16,7 @@ import logging
 import os
 import threading
 
-MODEL_ID = os.environ.get("MODEL_ID", "Qwen/Qwen2.5-Coder-1.5B-Instruct")
+MODEL_ID = os.environ.get("MODEL_ID", "Qwen/Qwen2.5-Coder-3B-Instruct")
 MAX_PROMPT_CHARS = int(os.environ.get("MAX_PROMPT_CHARS", "500"))
 
 log = logging.getLogger(__name__)

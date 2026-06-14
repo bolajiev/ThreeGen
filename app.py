@@ -40,12 +40,14 @@ def _generate_json(prompt: str) -> str:
 
 
 EXAMPLES = [
-    "neon low-poly tree, slowly rotating",
-    "a glass torus knot floating in the dark",
-    "rotating gold icosahedron, metallic",
-    "red wireframe sphere",
-    "a purple cone orbiting",
-    "stack of glowing cubes",
+    "a faceted crystal — one large icosahedron, electric blue, metallic",
+    "a glowing wireframe torus knot on a black background",
+    "a chunky cartoon mushroom: red dome sphere on a white cylinder stem",
+    "a molten-gold torus knot, high metalness, low roughness",
+    "three glowing neon-green cubes stacked into a tower",
+    "a chrome icosahedron orbited by small glowing purple spheres",
+    "a single low-poly diamond, cyan, slowly rotating",
+    "a red wireframe sphere inside a larger blue wireframe sphere",
 ]
 
 
@@ -100,7 +102,7 @@ with gr.Blocks(title="ThreeGen", theme=gr.themes.Soft()) as demo:
             btn = gr.Button("Generate", variant="primary")
             with gr.Row():
                 glow = gr.Checkbox(label="Glow", value=True)
-                glow_strength = gr.Slider(0.0, 2.0, value=0.9, step=0.1, label="Glow strength")
+                glow_strength = gr.Slider(0.0, 2.0, value=1.0, step=0.1, label="Glow strength")
             with gr.Row():
                 style = gr.Dropdown(
                     ["realistic", "flat", "wireframe", "toon"],
