@@ -64,6 +64,39 @@ FEWSHOT = [
         ],
         "animation": {"type": "float", "speed": 1.2, "axis": "y"}
     })},
+    {"role": "user", "content": "three glowing cubes stacked into a tower"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#0b0e14",
+        "objects": [
+            {"shape": "box", "color": "#39ff14", "emissive": "#0a3a0a", "material": "standard",
+             "metalness": 0.2, "roughness": 0.3, "position": [0, 0.8, 0]},
+            {"shape": "box", "color": "#39ff14", "emissive": "#0a3a0a", "material": "standard",
+             "metalness": 0.2, "roughness": 0.3, "position": [0, 0.0, 0]},
+            {"shape": "box", "color": "#39ff14", "emissive": "#0a3a0a", "material": "standard",
+             "metalness": 0.2, "roughness": 0.3, "position": [0, -0.8, 0]},
+        ],
+        "lights": [
+            {"type": "ambient", "intensity": 0.5},
+            {"type": "directional", "intensity": 1.1, "position": [5, 8, 6]},
+        ],
+        "animation": {"type": "rotate", "speed": 1.0, "axis": "y"},
+    })},
+    {"role": "user", "content": "a red sphere floating above a flat grey plane"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#1a1a2e",
+        "objects": [
+            {"shape": "sphere", "color": "#ff4444", "emissive": "#330000", "material": "standard",
+             "metalness": 0.1, "roughness": 0.5, "position": [0, 0.8, 0], "params": {"radius": 0.5}},
+            {"shape": "plane", "color": "#555566", "material": "standard",
+             "metalness": 0.0, "roughness": 0.9, "position": [0, -0.2, 0],
+             "rotation": [-1.5708, 0, 0], "params": {"width": 6, "height": 6}},
+        ],
+        "lights": [
+            {"type": "ambient", "intensity": 0.4},
+            {"type": "directional", "color": "#ffffff", "intensity": 1.2, "position": [5, 8, 6]},
+        ],
+        "animation": {"type": "float", "speed": 0.8, "axis": "y"},
+    })},
 ]
 
 _tok = None

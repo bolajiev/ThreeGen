@@ -49,28 +49,25 @@ EXAMPLES = [
 ]
 
 
-def generate(prompt: str, use_mock: bool, glow: bool, glow_strength: float):
+def generate(prompt: str, glow: bool, glow_strength: float, style: str, motion: str):
     prompt = (prompt or "").strip()
     if not prompt:
         return gr.update(), gr.update(), gr.update(), "Type a prompt first."
     if len(prompt) > MAX_PROMPT_CHARS:
         return gr.update(), gr.update(), gr.update(), f"Prompt too long — keep it under {MAX_PROMPT_CHARS} chars."
 
-    forced_mock = use_mock or os.environ.get("MOCK")
-    if forced_mock:
+    try:
+        raw = mock_scene_json(prompt) if os.environ.get("MOCK") else _generate_json(prompt)
+        note = "Rendered."
+    except Exception as e:
+        log.error("LLM error, falling back to mock: %s", e, exc_info=True)
         raw = mock_scene_json(prompt)
-        note = "Rendered (mock — no GPU)."
-    else:
-        try:
-            raw = _generate_json(prompt)
-            note = "Rendered."
-        except Exception as e:  # graceful fallback keeps the demo alive
-            log.error("LLM error, falling back to mock: %s", e, exc_info=True)
-            raw = mock_scene_json(prompt)
-            note = f"Model error, used mock fallback. ({type(e).__name__})"
+        note = f"Fallback ({type(e).__name__})."
 
     scene = build_scene(extract_json(raw))
-    html = compile_html(scene, glow=glow, glow_strength=glow_strength)
+    if motion != "auto":
+        scene.animation.type = motion
+    html = compile_html(scene, glow=glow, glow_strength=glow_strength, style=style)
     pretty = json.dumps(scene.model_dump(), indent=2)
     return iframe(html), html, pretty, note
 
@@ -82,8 +79,13 @@ def _initial():
     return iframe(html), html, json.dumps(scene.model_dump(), indent=2), "Demo scene."
 
 
+_LOGO = os.path.exists("logo.png")
+
 with gr.Blocks(title="ThreeGen", theme=gr.themes.Soft()) as demo:
-    gr.Markdown("# 🧊 ThreeGen — text → 3D, live preview, copy code")
+    with gr.Row():
+        if _LOGO:
+            gr.Image("logo.png", height=64, show_label=False, container=False)
+        gr.Markdown("# 🧊 ThreeGen — text → 3D, live preview, copy code")
     gr.Markdown(
         "A tiny model writes a JSON scene graph; we compile it to clean Three.js. "
         "Drag the preview to orbit. Copy the standalone HTML and open it anywhere."
@@ -95,12 +97,17 @@ with gr.Blocks(title="ThreeGen", theme=gr.themes.Soft()) as demo:
                 label="Describe a 3D scene", lines=3,
                 placeholder="neon low-poly tree, slowly rotating",
             )
-            with gr.Row():
-                btn = gr.Button("Generate", variant="primary")
-                mock = gr.Checkbox(label="Mock (no GPU)", value=False)
+            btn = gr.Button("Generate", variant="primary")
             with gr.Row():
                 glow = gr.Checkbox(label="Glow", value=True)
                 glow_strength = gr.Slider(0.0, 2.0, value=0.9, step=0.1, label="Glow strength")
+            with gr.Row():
+                style = gr.Dropdown(
+                    ["realistic", "flat", "wireframe", "toon"],
+                    value="realistic", label="Style")
+                motion = gr.Dropdown(
+                    ["auto", "none", "rotate", "float", "orbit"],
+                    value="auto", label="Motion")
             gr.Examples(examples=EXAMPLES, inputs=prompt)
             status = gr.Markdown("")
 
@@ -118,8 +125,8 @@ with gr.Blocks(title="ThreeGen", theme=gr.themes.Soft()) as demo:
         scene_json = gr.Code(language="json", label="scene graph")
 
     outputs = [preview, code, scene_json, status]
-    btn.click(generate, [prompt, mock, glow, glow_strength], outputs)
-    prompt.submit(generate, [prompt, mock, glow, glow_strength], outputs)
+    btn.click(generate, [prompt, glow, glow_strength, style, motion], outputs)
+    prompt.submit(generate, [prompt, glow, glow_strength, style, motion], outputs)
     demo.load(_initial, None, outputs)
 
 

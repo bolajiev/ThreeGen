@@ -47,9 +47,17 @@ def geometry_js(o: Obj) -> str:
     return "new THREE.BoxGeometry(1, 1, 1)"
 
 
-def material_js(o: Obj) -> str:
+def material_js(o: Obj, style: str = "realistic") -> str:
     col = _hex0x(o.color)
     emi = _hex0x(o.emissive)
+    if style == "wireframe":
+        return f"new THREE.MeshStandardMaterial({{ color: {col}, wireframe: true }})"
+    if style == "toon":
+        return f"new THREE.MeshToonMaterial({{ color: {col}, emissive: {emi} }})"
+    if style == "flat":
+        return (f"new THREE.MeshStandardMaterial({{ color: {col}, emissive: {emi}, "
+                f"metalness: {o.metalness}, roughness: {o.roughness}, flatShading: true }})")
+    # realistic — honour per-object material field
     if o.material == "basic":
         return f"new THREE.MeshBasicMaterial({{ color: {col} }})"
     if o.material == "phong":
@@ -60,14 +68,14 @@ def material_js(o: Obj) -> str:
             f"metalness: {o.metalness}, roughness: {o.roughness} }})")
 
 
-def objects_js(scene: Scene) -> str:
+def objects_js(scene: Scene, style: str = "realistic") -> str:
     lines = []
     for i, o in enumerate(scene.objects):
         px, py, pz = o.position
         rx, ry, rz = o.rotation
         sx, sy, sz = o.scale
         lines += [
-            f"const mesh{i} = new THREE.Mesh({geometry_js(o)}, {material_js(o)});",
+            f"const mesh{i} = new THREE.Mesh({geometry_js(o)}, {material_js(o, style)});",
             f"mesh{i}.position.set({px}, {py}, {pz});",
             f"mesh{i}.rotation.set({rx}, {ry}, {rz});",
             f"mesh{i}.scale.set({sx}, {sy}, {sz});",
@@ -196,11 +204,11 @@ TEMPLATE = """<!DOCTYPE html>
 """
 
 
-def compile_html(scene: Scene, glow: bool = True, glow_strength: float = 0.9) -> str:
+def compile_html(scene: Scene, glow: bool = True, glow_strength: float = 0.9, style: str = "realistic") -> str:
     html = TEMPLATE
     html = html.replace("__BG__", scene.background)
     html = html.replace("__LIGHTS__", lights_js(scene))
-    html = html.replace("__OBJECTS__", objects_js(scene))
+    html = html.replace("__OBJECTS__", objects_js(scene, style))
     html = html.replace("__ANIM__", animation_js(scene.animation))
     html = html.replace("__USE_BLOOM__", "true" if glow else "false")
     html = html.replace("__BLOOM_STRENGTH__", str(float(glow_strength)))
