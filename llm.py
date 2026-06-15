@@ -62,6 +62,22 @@ For stars, badges, shields, hearts, hexagons, coins, logos, or emblems use an EX
   "position": [x, y, z]
 }
 
+For 3D text (words, numbers, short labels) use a TEXT3D object (Latin chars only, max 24 chars):
+{
+  "type": "text3d",
+  "text": "HELLO",
+  "size": 0.8,
+  "depth": 0.2,
+  "bevel": true,
+  "color": "#RRGGBB",
+  "preset": "gold|chrome|glass|neon|matte|plastic",
+  "metalness": 0.0-1.0,
+  "roughness": 0.0-1.0,
+  "position": [x, y, z]
+}
+Use text3d for: single words, numbers, initials, short labels (max 2 text objects per scene).
+Combine text3d with extrude for badges with text (position text slightly in front: z+0.3).
+
 Material preset notes:
 - gold/chrome: use for shiny metallic looks; color overrides the base hue
 - glass: transparent refractive; color adds a tint
@@ -263,6 +279,58 @@ FEWSHOT = [
             {"type": "point", "color": "#88aaff", "intensity": 1.0, "position": [-3, 2, 2]},
         ],
         "animation": {"type": "rotate", "speed": 0.6, "axis": "y"},
+    })},
+    {"role": "user", "content": "the word HELLO in 3D"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#0b0e14",
+        "objects": [{
+            "type": "text3d", "text": "HELLO",
+            "size": 0.8, "depth": 0.2, "bevel": True,
+            "color": "#88ccff", "metalness": 0.3, "roughness": 0.4,
+            "position": [0, 0, 0],
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.4},
+            {"type": "directional", "color": "#ffffff", "intensity": 2.0, "position": [5, 8, 5]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
+    })},
+    {"role": "user", "content": "a gold 3D number 1"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#1a1205",
+        "objects": [{
+            "type": "text3d", "text": "1",
+            "size": 1.2, "depth": 0.3, "bevel": True,
+            "color": "#ffd700", "preset": "gold",
+            "position": [0, 0, 0],
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.3},
+            {"type": "directional", "color": "#fff8e0", "intensity": 2.5, "position": [4, 6, 4]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
+    })},
+    {"role": "user", "content": "a star badge with the text PRO"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#0d1117",
+        "objects": [
+            {
+                "type": "extrude", "shape": "star", "depth": 0.15, "bevel": True,
+                "color": "#3a6bc4", "metalness": 0.7, "roughness": 0.2,
+                "position": [0, 0, 0],
+            },
+            {
+                "type": "text3d", "text": "PRO",
+                "size": 0.35, "depth": 0.1, "bevel": True,
+                "color": "#ffffff", "metalness": 0.1, "roughness": 0.4,
+                "position": [0, -0.15, 0.3],
+            },
+        ],
+        "lights": [
+            {"type": "ambient", "intensity": 0.4},
+            {"type": "directional", "color": "#ffffff", "intensity": 2.0, "position": [3, 5, 4]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
     })},
 ]
 

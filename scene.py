@@ -439,9 +439,91 @@ class ExtrudeNode(BaseModel):
         return out
 
 
+class Text3DNode(BaseModel):
+    """3-D text rendered via Three.js TextGeometry + FontLoader (Latin chars only)."""
+    type: Literal["text3d"] = "text3d"
+    text: str = "TEXT"
+    size: float = 0.6
+    depth: float = 0.2
+    bevel: bool = True
+    color: str = "#88ccff"
+    material: str = "standard"
+    preset: Optional[str] = None
+    metalness: float = 0.3
+    roughness: float = 0.4
+    emissive: str = "#000000"
+    position: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
+    rotation: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
+    scale: List[float] = Field(default_factory=lambda: [1.0, 1.0, 1.0])
+
+    @field_validator("text")
+    @classmethod
+    def _text(cls, v: Any) -> str:
+        v = "".join(c for c in str(v).strip() if c.isprintable() and ord(c) < 128)[:24]
+        return v or "TEXT"
+
+    @field_validator("size")
+    @classmethod
+    def _size(cls, v: Any) -> float:
+        try:
+            return _clamp(float(v), 0.1, 4.0)
+        except Exception:
+            return 0.6
+
+    @field_validator("depth")
+    @classmethod
+    def _depth(cls, v: Any) -> float:
+        try:
+            return _clamp(float(v), 0.05, 1.0)
+        except Exception:
+            return 0.2
+
+    @field_validator("color", "emissive")
+    @classmethod
+    def _hex(cls, v: Any, info) -> str:
+        default = "#88ccff" if info.field_name == "color" else "#000000"
+        return _sanitize_color(str(v), default)
+
+    @field_validator("material")
+    @classmethod
+    def _material(cls, v: Any) -> str:
+        v = str(v)
+        return v if v in MATERIALS else "standard"
+
+    @field_validator("preset")
+    @classmethod
+    def _preset_field(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        v = str(v).lower().strip()
+        return v if v in PRESET_NAMES else None
+
+    @field_validator("metalness", "roughness")
+    @classmethod
+    def _unit(cls, v: Any) -> float:
+        try:
+            return _clamp(float(v), 0.0, 1.0)
+        except Exception:
+            return 0.4
+
+    @field_validator("position", "rotation", "scale")
+    @classmethod
+    def _vec3(cls, v: Any, info) -> List[float]:
+        fill = 1.0 if info.field_name == "scale" else 0.0
+        out: List[float] = []
+        try:
+            for x in list(v)[:3]:
+                out.append(float(x))
+        except Exception:
+            out = []
+        while len(out) < 3:
+            out.append(fill)
+        return out
+
+
 def _parse_scene_item(v: Any) -> Any:
     """Parse a dict (or existing model) into the correct scene node type."""
-    if isinstance(v, (Obj, LayoutStack, LayoutRow, LayoutGrid, ExtrudeNode)):
+    if isinstance(v, (Obj, LayoutStack, LayoutRow, LayoutGrid, ExtrudeNode, Text3DNode)):
         return v
     if not isinstance(v, dict):
         return Obj()
@@ -455,6 +537,8 @@ def _parse_scene_item(v: Any) -> Any:
             return LayoutGrid(**v)
         if t == "extrude":
             return ExtrudeNode(**v)
+        if t == "text3d":
+            return Text3DNode(**v)
         return Obj(**v)
     except Exception:
         return Obj()
@@ -517,7 +601,7 @@ TEMPLATES: Dict[str, Any] = {
 
 class Scene(BaseModel):
     background: str = "#0b0e14"
-    objects: List[Union[Obj, LayoutStack, LayoutRow, LayoutGrid, ExtrudeNode]] = Field(default_factory=list)
+    objects: List[Union[Obj, LayoutStack, LayoutRow, LayoutGrid, ExtrudeNode, Text3DNode]] = Field(default_factory=list)
     lights: List[Light] = Field(default_factory=list)
     animation: Animation = Field(default_factory=Animation)
 
