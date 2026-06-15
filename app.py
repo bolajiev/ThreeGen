@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 
 import gradio as gr
 
@@ -53,6 +54,22 @@ EXAMPLES = [
 
 _NESTED_SPHERE_PATTERNS = ("wireframe sphere inside", "sphere inside", "nested sphere")
 
+# Detect "a <shape> badge with the text <WORD>" patterns deterministically.
+# Group 1 = shape, group 2 = text word (converted to uppercase).
+_BADGE_TEXT_RE = re.compile(
+    r'\b(star|shield|hexagon|badge|heart)\b.{0,60}'
+    r'\b(?:text|saying|word|label)\b\s*["\']?([A-Za-z0-9]{1,20})["\']?',
+    re.IGNORECASE,
+)
+
+
+def _detect_badge_template(prompt: str):
+    """Return (shape, text) if prompt matches badge-with-text, else (None, None)."""
+    m = _BADGE_TEXT_RE.search(prompt)
+    if m:
+        return m.group(1).lower(), m.group(2).upper()
+    return None, None
+
 
 def generate(prompt: str, glow: bool, glow_strength: float, style: str, motion: str,
              lighting: str, shadows: bool):
@@ -64,7 +81,24 @@ def generate(prompt: str, glow: bool, glow_strength: float, style: str, motion: 
 
     lo = prompt.lower()
 
-    if any(pat in lo for pat in _NESTED_SPHERE_PATTERNS):
+    badge_shape, badge_text = _detect_badge_template(lo)
+    if badge_shape and badge_text:
+        scene = build_scene({
+            "background": "#0d1117",
+            "template": {
+                "name": "badge_with_text",
+                "shape": badge_shape,
+                "text": badge_text,
+            },
+            "lights": [
+                {"type": "ambient", "intensity": 0.4},
+                {"type": "directional", "color": "#ffffff", "intensity": 2.0,
+                 "position": [4, 6, 4]},
+            ],
+            "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
+        })
+        note = "Template (badge with text)."
+    elif any(pat in lo for pat in _NESTED_SPHERE_PATTERNS):
         scene = build_scene({
             "background": "#0b0e14",
             "objects": [o.model_dump() for o in TEMPLATES["nested_spheres"]({})],

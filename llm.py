@@ -76,7 +76,23 @@ For 3D text (words, numbers, short labels) use a TEXT3D object (Latin chars only
   "position": [x, y, z]
 }
 Use text3d for: single words, numbers, initials, short labels (max 2 text objects per scene).
-Combine text3d with extrude for badges with text (position text slightly in front: z+0.3).
+For a badge/emblem with text on it, use the badge_with_text TEMPLATE — never place text3d manually on an extrude:
+{
+  "background": "#0d1117",
+  "template": {
+    "name": "badge_with_text",
+    "shape": "star|shield|hexagon|badge|heart",
+    "text": "WORD",
+    "color_badge": "#RRGGBB",
+    "color_text": "#RRGGBB",
+    "metalness": 0.0-1.0,
+    "roughness": 0.0-1.0,
+    "preset_badge": "gold|chrome|glass|neon|matte|plastic"
+  },
+  "lights": [...],
+  "animation": {...}
+}
+The template positions and scales the text automatically — never set text position or size.
 
 Material preset notes:
 - gold/chrome: use for shiny metallic looks; color overrides the base hue
@@ -313,22 +329,36 @@ FEWSHOT = [
     {"role": "user", "content": "a star badge with the text PRO"},
     {"role": "assistant", "content": json.dumps({
         "background": "#0d1117",
-        "objects": [
-            {
-                "type": "extrude", "shape": "star", "depth": 0.15, "bevel": True,
-                "color": "#3a6bc4", "metalness": 0.7, "roughness": 0.2,
-                "position": [0, 0, 0],
-            },
-            {
-                "type": "text3d", "text": "PRO",
-                "size": 0.35, "depth": 0.1, "bevel": True,
-                "color": "#ffffff", "metalness": 0.1, "roughness": 0.4,
-                "position": [0, -0.15, 0.3],
-            },
-        ],
+        "template": {
+            "name": "badge_with_text",
+            "shape": "star",
+            "text": "PRO",
+            "color_badge": "#3a6bc4",
+            "color_text": "#ffffff",
+            "metalness": 0.7,
+            "roughness": 0.2,
+        },
         "lights": [
             {"type": "ambient", "intensity": 0.4},
             {"type": "directional", "color": "#ffffff", "intensity": 2.0, "position": [3, 5, 4]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
+    })},
+    {"role": "user", "content": "a shield badge with the text NEW"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#0d1117",
+        "template": {
+            "name": "badge_with_text",
+            "shape": "shield",
+            "text": "NEW",
+            "color_badge": "#22aa66",
+            "color_text": "#ffffff",
+            "metalness": 0.5,
+            "roughness": 0.3,
+        },
+        "lights": [
+            {"type": "ambient", "intensity": 0.4},
+            {"type": "directional", "color": "#ffffff", "intensity": 2.0, "position": [4, 6, 4]},
         ],
         "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
     })},

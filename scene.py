@@ -591,11 +591,70 @@ def _template_nested_spheres(params: Dict[str, Any]) -> List[Obj]:
     ]
 
 
+# Per-shape: safe text face width (world units after normalization to 1.5)
+# and a small y nudge so text sits in the visual body, not the tapered parts.
+_BADGE_SHAPE_PARAMS: Dict[str, Dict[str, float]] = {
+    "star":    {"safe_w": 0.85, "text_y": 0.0},
+    "heart":   {"safe_w": 0.65, "text_y": 0.2},
+    "hexagon": {"safe_w": 1.1,  "text_y": 0.0},
+    "badge":   {"safe_w": 1.2,  "text_y": 0.0},
+    "shield":  {"safe_w": 0.9,  "text_y": 0.1},
+}
+
+_CHAR_W = 0.65  # helvetiker average char width per size=1.0 unit
+
+
+def _template_badge_with_text(params: Dict[str, Any]) -> List[Any]:
+    """Deterministic badge+text: model supplies shape/text/colors; compiler sets layout."""
+    shape = str(params.get("shape", "star")).lower()
+    if shape not in EXTRUDE_SHAPES:
+        shape = "star"
+
+    text_raw = str(params.get("text", "TEXT"))
+    text = "".join(c for c in text_raw if c.isprintable() and ord(c) < 128)[:24].strip() or "TEXT"
+
+    color_badge  = _sanitize_color(str(params.get("color_badge", "#3a6bc4")),   "#3a6bc4")
+    color_text   = _sanitize_color(str(params.get("color_text",  "#ffffff")),   "#ffffff")
+    badge_metal  = _clamp(float(params.get("metalness", 0.5)),  0.0, 1.0)
+    badge_rough  = _clamp(float(params.get("roughness", 0.25)), 0.0, 1.0)
+
+    preset_badge = str(params.get("preset_badge", "")) or None
+    if preset_badge not in PRESET_NAMES:
+        preset_badge = None
+    preset_text = str(params.get("preset_text", "")) or None
+    if preset_text not in PRESET_NAMES:
+        preset_text = None
+
+    sp = _BADGE_SHAPE_PARAMS.get(shape, {"safe_w": 1.0, "text_y": 0.0})
+
+    # Scale text so it fills ~80 % of the badge face width
+    text_size = round(
+        _clamp(sp["safe_w"] * 0.8 / (max(1, len(text)) * _CHAR_W), 0.12, 0.55), 3
+    )
+
+    return [
+        ExtrudeNode(
+            shape=shape, depth=0.15, bevel=True,
+            color=color_badge, preset=preset_badge,
+            metalness=badge_metal, roughness=badge_rough,
+            emissive="#000000", position=[0.0, 0.0, 0.0],
+        ),
+        Text3DNode(
+            text=text, size=text_size, depth=0.06, bevel=True,
+            color=color_text, preset=preset_text,
+            metalness=0.1, roughness=0.4, emissive="#000000",
+            # z=0.15 always clears the badge front face (badge front ≈ 0.05–0.07 after scale)
+            position=[0.0, sp["text_y"], 0.15],
+        ),
+    ]
+
+
 TEMPLATES: Dict[str, Any] = {
-    "burger":         _template_burger,
-    "snowman":        _template_snowman,
-    "tree":           _template_tree,
-    "nested_spheres": _template_nested_spheres,
+    "burger":           _template_burger,
+    "snowman":          _template_snowman,
+    "tree":             _template_tree,
+    "nested_spheres":   _template_nested_spheres,
+    "badge_with_text":  _template_badge_with_text,
 }
 
 
