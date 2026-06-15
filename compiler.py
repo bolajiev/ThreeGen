@@ -85,23 +85,25 @@ def _preset_mat_js(node) -> str | None:
     if preset == "gold":
         c = col if has_custom else _col_str("#ffd700")
         return (f"new THREE.MeshPhysicalMaterial({{ color: {c}, "
-                f"metalness: 1.0, roughness: 0.25, clearcoat: 1.0, clearcoatRoughness: 0.1 }})")
+                f"metalness: 1.0, roughness: 0.25, clearcoat: 1.0, clearcoatRoughness: 0.1, "
+                f"envMapIntensity: 1.0 }})")
 
     if preset == "chrome":
         c = col if has_custom else _col_str("#ffffff")
         return (f"new THREE.MeshPhysicalMaterial({{ color: {c}, "
-                f"metalness: 1.0, roughness: 0.05, clearcoat: 1.0, clearcoatRoughness: 0.05 }})")
+                f"metalness: 1.0, roughness: 0.05, clearcoat: 1.0, clearcoatRoughness: 0.05, "
+                f"envMapIntensity: 2.0 }})")
 
     if preset == "glass":
         return (f"new THREE.MeshPhysicalMaterial({{ color: {col}, "
                 f"metalness: 0.0, roughness: 0.05, "
                 f"transmission: 1.0, thickness: 0.5, ior: 1.5, "
-                f"transparent: true, opacity: 1.0 }})")
+                f"transparent: true, opacity: 1.0, envMapIntensity: 1.5 }})")
 
     if preset == "neon":
         return (f"new THREE.MeshStandardMaterial({{ "
                 f"color: new THREE.Color('#000000'), "
-                f"emissive: {col}, emissiveIntensity: 2.0 }})")
+                f"emissive: {col}, emissiveIntensity: 3.0 }})")
 
     if preset == "matte":
         return (f"new THREE.MeshStandardMaterial({{ color: {col}, "
@@ -502,7 +504,8 @@ TEMPLATE = """<!DOCTYPE html>
 
   // ---- environment map: gives metals/glass real reflections ----
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const _envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = _envTex;
   pmrem.dispose();
 
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -519,6 +522,14 @@ TEMPLATE = """<!DOCTYPE html>
 
   // ---- objects ----
       __OBJECTS__
+
+  // ---- force env map on every material (MeshPhysicalMaterial needs explicit assignment) ----
+  scene.traverse(o => {
+    if (o.isMesh && o.material) {
+      o.material.envMap = _envTex;
+      o.material.needsUpdate = true;
+    }
+  });
 
   // ---- shadow casting on every mesh ----
   if (__USE_SHADOWS__) {
@@ -594,6 +605,11 @@ def compile_html(
     lighting: str = "studio",
     shadows: bool = True,
 ) -> str:
+    # auto-enable bloom when any leaf object uses the neon preset
+    if any(getattr(n, "preset", None) == "neon" for n in _flatten(scene.objects)):
+        glow = True
+        glow_strength = max(float(glow_strength), 1.5)
+
     html = TEMPLATE
     html = html.replace("__BG__",            scene.background)
     html = html.replace("__PRESET_LIGHTS__", _preset_lights_js(lighting, shadows))
