@@ -102,7 +102,26 @@ Material preset notes:
 - plastic: slight sheen, clearcoat
 Omit preset to use metalness/roughness directly.
 
-Keep scenes small (1-4 objects). Center the composition near the origin."""
+To arrange multiple objects together use a GROUP node:
+{
+  "type": "group",
+  "layout": "row|column|stack|grid|none",
+  "gap": 0.3,
+  "cols": 3,
+  "position": [x, y, z],
+  "rotation": [x, y, z],
+  "scale": [x, y, z],
+  "children": [ ...any node types, including nested groups... ]
+}
+Layout rules:
+- "row": children spaced along x-axis, auto-centered
+- "column" or "stack": children spaced along y-axis, auto-centered (first child = bottom)
+- "grid": children tiled on x-z plane, cols wide
+- "none": children keep their own positions
+When layout is set, DO NOT set child positions — the compiler places them automatically.
+Groups can be nested. Use groups for: rows of items, stacked arrangements, any scene needing multiple evenly-spaced objects.
+
+Keep scenes small (1-6 objects total). Center the composition near the origin."""
 
 FEWSHOT = [
     {"role": "user", "content": "a glowing green icosahedron floating in the dark"},
@@ -361,6 +380,70 @@ FEWSHOT = [
             {"type": "directional", "color": "#ffffff", "intensity": 2.0, "position": [4, 6, 4]},
         ],
         "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
+    })},
+    {"role": "user", "content": "a row of three coins"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#1a1205",
+        "objects": [{
+            "type": "group",
+            "layout": "row",
+            "gap": 0.4,
+            "children": [
+                {"type": "extrude", "shape": "badge", "depth": 0.08, "bevel": True,
+                 "color": "#ffd700", "preset": "gold"},
+                {"type": "extrude", "shape": "badge", "depth": 0.08, "bevel": True,
+                 "color": "#ffd700", "preset": "gold"},
+                {"type": "extrude", "shape": "badge", "depth": 0.08, "bevel": True,
+                 "color": "#ffd700", "preset": "gold"},
+            ],
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.3},
+            {"type": "directional", "color": "#fff8e0", "intensity": 2.5, "position": [4, 6, 4]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
+    })},
+    {"role": "user", "content": "a tall trophy: a star on a stacked column"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#1a1205",
+        "objects": [{
+            "type": "group",
+            "layout": "stack",
+            "gap": 0.1,
+            "children": [
+                {"shape": "cylinder", "color": "#ffd700", "preset": "gold",
+                 "params": {"radiusTop": 0.08, "radiusBottom": 0.18, "height": 1.2}},
+                {"type": "extrude", "shape": "star", "depth": 0.2, "bevel": True,
+                 "color": "#ffd700", "preset": "gold"},
+            ],
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.3},
+            {"type": "directional", "color": "#fff8e0", "intensity": 2.5, "position": [4, 6, 4]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.5, "axis": "y"},
+    })},
+    {"role": "user", "content": "three cubes in a row"},
+    {"role": "assistant", "content": json.dumps({
+        "background": "#0b0e14",
+        "objects": [{
+            "type": "group",
+            "layout": "row",
+            "gap": 0.3,
+            "children": [
+                {"shape": "box", "color": "#ff6b6b", "material": "standard",
+                 "metalness": 0.1, "roughness": 0.5},
+                {"shape": "box", "color": "#ffd700", "material": "standard",
+                 "metalness": 0.1, "roughness": 0.5},
+                {"shape": "box", "color": "#6bffb8", "material": "standard",
+                 "metalness": 0.1, "roughness": 0.5},
+            ],
+        }],
+        "lights": [
+            {"type": "ambient", "intensity": 0.5},
+            {"type": "directional", "intensity": 1.3, "position": [5, 8, 6]},
+        ],
+        "animation": {"type": "rotate", "speed": 0.6, "axis": "y"},
     })},
 ]
 

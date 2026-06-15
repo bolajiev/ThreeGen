@@ -10,10 +10,26 @@ import base64
 import json
 from typing import Any, Dict
 
-from scene import (Animation, ExtrudeNode, LayoutGrid, LayoutRow, LayoutStack,
-                   Obj, Scene, Text3DNode, _shape_extent)
+from scene import (Animation, ExtrudeNode, GroupNode, LayoutGrid, LayoutRow,
+                   LayoutStack, Obj, Scene, Text3DNode, _shape_extent)
 
 FONT_URL = "https://unpkg.com/three@0.160.0/examples/fonts/helvetiker_regular.typeface.json"
+
+
+class _Ctx:
+    """Mutable compilation context threaded through recursive scene-graph traversal."""
+    __slots__ = ("style", "_idx", "text_jobs")
+
+    def __init__(self, style: str) -> None:
+        self.style = style
+        self._idx = 0
+        # Each entry: (Text3DNode, js_var_name, js_parent_var)
+        self.text_jobs: list = []
+
+    def nxt(self) -> int:
+        i = self._idx
+        self._idx += 1
+        return i
 
 
 def _col_str(color: str) -> str:
@@ -142,21 +158,21 @@ def material_js(o: Obj, style: str = "realistic") -> str:
             f"metalness: {o.metalness}, roughness: {o.roughness} }})")
 
 
-def text_section_js(nodes_with_idx: list, style: str = "realistic") -> str:
-    """Generate the async font-load block for all text3d nodes.
+def _text_jobs_js(jobs: list, style: str = "realistic") -> str:
+    """Emit async font-load block for text3d nodes collected during compilation.
 
-    Returns an empty string when there are no text nodes (no font load, no await).
-    All text meshes are built inside a single loadAsync call so the font is fetched once.
-    r160 TextGeometry uses 'height' for extrusion depth (renamed to 'depth' at r163).
+    jobs: [(Text3DNode, js_var_name, js_parent_var), ...]
+    r160 TextGeometry uses 'height' for extrusion depth (renamed 'depth' at r163).
+    Returns empty string when no text nodes exist (no await, no font fetch).
     """
-    if not nodes_with_idx:
+    if not jobs:
         return ""
     lines = [
         f"    const _font = await new FontLoader().loadAsync(",
         f"      '{FONT_URL}'",
         f"    );",
     ]
-    for node, idx in nodes_with_idx:
+    for node, var, par in jobs:
         mat = material_js(node, style)
         txt = json.dumps(node.text)
         bevel = "true" if node.bevel else "false"
@@ -171,34 +187,79 @@ def text_section_js(nodes_with_idx: list, style: str = "realistic") -> str:
             f"        bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 3",
             f"      }});",
             f"      _geo.center();",
-            f"      const mesh{idx} = new THREE.Mesh(_geo, {mat});",
-            f"      mesh{idx}.position.set({px}, {py}, {pz});",
-            f"      mesh{idx}.rotation.set({rx}, {ry}, {rz});",
-            f"      mesh{idx}.scale.set({sx}, {sy}, {sz});",
-            f"      group.add(mesh{idx});",
+            f"      const {var} = new THREE.Mesh(_geo, {mat});",
+            f"      {var}.position.set({px}, {py}, {pz});",
+            f"      {var}.rotation.set({rx}, {ry}, {rz});",
+            f"      {var}.scale.set({sx}, {sy}, {sz});",
+            f"      {par}.add({var});",
             f"    }}",
         ]
     return "\n".join(lines)
 
 
-def objects_js(scene: Scene, style: str = "realistic") -> str:
-    lines = []
-    for i, node in enumerate(_flatten(scene.objects)):
-        if isinstance(node, Text3DNode):
-            continue  # built in the async text section
-        if isinstance(node, ExtrudeNode):
-            lines.extend(extrude_js(node, i, style))
-        else:
-            px, py, pz = node.position
-            rx, ry, rz = node.rotation
-            sx, sy, sz = node.scale
-            lines += [
-                f"const mesh{i} = new THREE.Mesh({geometry_js(node)}, {material_js(node, style)});",
-                f"mesh{i}.position.set({px}, {py}, {pz});",
-                f"mesh{i}.rotation.set({rx}, {ry}, {rz});",
-                f"mesh{i}.scale.set({sx}, {sy}, {sz});",
-                f"group.add(mesh{i});",
-            ]
+# Keep old name as alias for any callers that reference it directly
+def text_section_js(nodes_with_idx: list, style: str = "realistic") -> str:
+    jobs = [(n, f"mesh{i}", "group") for n, i in nodes_with_idx]
+    return _text_jobs_js(jobs, style)
+
+
+def _obj_js(node: Obj, idx: int, style: str, parent: str = "group") -> list:
+    """Return JS lines for a single primitive mesh."""
+    px, py, pz = node.position
+    rx, ry, rz = node.rotation
+    sx, sy, sz = node.scale
+    return [
+        f"const mesh{idx} = new THREE.Mesh({geometry_js(node)}, {material_js(node, style)});",
+        f"mesh{idx}.position.set({px}, {py}, {pz});",
+        f"mesh{idx}.rotation.set({rx}, {ry}, {rz});",
+        f"mesh{idx}.scale.set({sx}, {sy}, {sz});",
+        f"{parent}.add(mesh{idx});",
+    ]
+
+
+def _compile_node(node: Any, parent: str, ctx: _Ctx) -> list:
+    """Recursively compile one scene node to JS lines, collecting text jobs in ctx."""
+    if isinstance(node, GroupNode):
+        return _compile_group(node, parent, ctx)
+    if isinstance(node, Text3DNode):
+        idx = ctx.nxt()
+        ctx.text_jobs.append((node, f"mesh{idx}", parent))
+        return []
+    if isinstance(node, ExtrudeNode):
+        return extrude_js(node, ctx.nxt(), ctx.style, parent)
+    if isinstance(node, Obj):
+        return _obj_js(node, ctx.nxt(), ctx.style, parent)
+    # Old layout containers (LayoutStack/Row/Grid): flatten then compile children
+    lines: list = []
+    for n in _flatten([node]):
+        lines.extend(_compile_node(n, parent, ctx))
+    return lines
+
+
+def _compile_group(node: GroupNode, parent: str, ctx: _Ctx) -> list:
+    """Emit a THREE.Group() with children laid out and group transform applied."""
+    idx = ctx.nxt()
+    gvar = f"grp{idx}"
+    lines: list = [f"const {gvar} = new THREE.Group();"]
+    for child in _group_layout_children(node):
+        lines.extend(_compile_node(child, gvar, ctx))
+    px, py, pz = node.position
+    rx, ry, rz = node.rotation
+    sx, sy, sz = node.scale
+    lines += [
+        f"{gvar}.position.set({px}, {py}, {pz});",
+        f"{gvar}.rotation.set({rx}, {ry}, {rz});",
+        f"{gvar}.scale.set({sx}, {sy}, {sz});",
+        f"{parent}.add({gvar});",
+    ]
+    return lines
+
+
+def objects_js(scene: Scene, ctx: _Ctx) -> str:
+    """Compile all scene objects using the context for index + text-job tracking."""
+    lines: list = []
+    for node in scene.objects:
+        lines.extend(_compile_node(node, "group", ctx))
     return "\n      ".join(lines)
 
 
@@ -392,10 +453,10 @@ SHAPE_LIBRARY: Dict[str, Any] = {
 }
 
 
-def extrude_js(node: ExtrudeNode, idx: int, style: str = "realistic") -> list:
+def extrude_js(node: ExtrudeNode, idx: int, style: str = "realistic",
+               parent: str = "group") -> list:
     """Return JS lines for one extruded shape mesh, self-contained in a block scope."""
     shape_fn = SHAPE_LIBRARY.get(node.shape, _shp_badge)
-    # Duck-type: ExtrudeNode has the same material fields as Obj
     mat = material_js(node, style)  # type: ignore[arg-type]
     bevel = "true" if node.bevel else "false"
     depth = node.depth
@@ -424,13 +485,20 @@ def extrude_js(node: ExtrudeNode, idx: int, style: str = "realistic") -> list:
         f"  mesh{idx}.position.set({px}, {py}, {pz});",
         f"  mesh{idx}.rotation.set({rx}, {ry}, {rz});",
         f"  mesh{idx}.scale.set({sx}, {sy}, {sz});",
-        f"  group.add(mesh{idx});",
+        f"  {parent}.add(mesh{idx});",
         "}",
     ]
     return lines
 
 
-# ---- Layout resolver: flattens containers into positioned Obj list ----
+# ---- Layout resolver ----
+
+def _offset_node(node: Any, axis: int, delta: float) -> Any:
+    """Return a copy of node with position[axis] shifted by delta."""
+    pos = list(node.position)
+    pos[axis] += delta
+    return node.model_copy(update={"position": pos})
+
 
 def _node_axis_size(node: Any, axis: int) -> float:
     """Estimate the bounding-box size of a node along one axis (0=x,1=y,2=z)."""
@@ -448,7 +516,54 @@ def _node_axis_size(node: Any, axis: int) -> float:
         ai = {"x": 0, "y": 1, "z": 2}.get(node.axis, 1)
         sizes = [_node_axis_size(c, ai) for c in node.children]
         return sum(sizes) + max(0, len(sizes) - 1) * node.gap if sizes else 1.0
+    if isinstance(node, GroupNode):
+        if not node.children:
+            return 1.0
+        sizes = [_node_axis_size(c, axis) for c in node.children]
+        if node.layout == "row" and axis == 0:
+            return sum(sizes) + max(0, len(node.children) - 1) * node.gap
+        if node.layout in ("column", "stack") and axis == 1:
+            return sum(sizes) + max(0, len(node.children) - 1) * node.gap
+        return max(sizes)
     return 1.0
+
+
+def _group_layout_children(node: GroupNode) -> list:
+    """Return children repositioned according to node.layout."""
+    children = node.children
+    if not children or node.layout == "none":
+        return children
+    if node.layout == "row":
+        return _layout_axis_children(children, axis=0, gap=node.gap)
+    if node.layout in ("column", "stack"):
+        return _layout_axis_children(children, axis=1, gap=node.gap)
+    if node.layout == "grid":
+        return _layout_grid_children(children, cols=node.cols, gap=node.gap)
+    return children
+
+
+def _layout_axis_children(children: list, axis: int, gap: float) -> list:
+    """Center children along one axis with gap spacing between them."""
+    sizes = [_node_axis_size(c, axis) for c in children]
+    total = sum(sizes) + max(0, len(sizes) - 1) * gap
+    cursor = -total / 2.0
+    result = []
+    for child, size in zip(children, sizes):
+        result.append(_offset_node(child, axis, cursor + size / 2.0))
+        cursor += size + gap
+    return result
+
+
+def _layout_grid_children(children: list, cols: int, gap: float) -> list:
+    """Lay out children in a grid on the x-z plane, centered at origin."""
+    cols = max(1, cols)
+    rows = (len(children) + cols - 1) // cols
+    result = []
+    for i, child in enumerate(children):
+        x = (i % cols - (cols - 1) / 2.0) * gap
+        z = (i // cols - (rows - 1) / 2.0) * gap
+        result.append(_offset_node(_offset_node(child, 0, x), 2, z))
+    return result
 
 
 def _flatten(items: list, ox: float = 0.0, oy: float = 0.0, oz: float = 0.0) -> list:
@@ -464,12 +579,17 @@ def _flatten(items: list, ox: float = 0.0, oy: float = 0.0, oz: float = 0.0) -> 
         elif isinstance(item, LayoutStack):
             result.extend(_flatten_stack(item, ox, oy, oz))
         elif isinstance(item, LayoutRow):
-            # Row = stack along x
             fake = LayoutStack(axis="x", gap=item.gap,
                                position=item.position, children=item.children)
             result.extend(_flatten_stack(fake, ox, oy, oz))
         elif isinstance(item, LayoutGrid):
             result.extend(_flatten_grid(item, ox, oy, oz))
+        elif isinstance(item, GroupNode):
+            # Flatten GroupNode: apply layout + group position offset (rotation ignored)
+            gx = item.position[0] + ox
+            gy = item.position[1] + oy
+            gz = item.position[2] + oz
+            result.extend(_flatten(_group_layout_children(item), gx, gy, gz))
     return result
 
 
@@ -651,19 +771,18 @@ def compile_html(
     lighting: str = "studio",
     shadows: bool = True,
 ) -> str:
-    flat = _flatten(scene.objects)
-    text_nodes = [(n, i) for i, n in enumerate(flat) if isinstance(n, Text3DNode)]
+    ctx = _Ctx(style)
 
     html = TEMPLATE
-    html = html.replace("__BG__",            scene.background)
-    html = html.replace("__PRESET_LIGHTS__", _preset_lights_js(lighting, shadows))
-    html = html.replace("__ACCENT_LIGHTS__", _accent_lights_js(scene))
-    html = html.replace("__OBJECTS__",       objects_js(scene, style))
-    html = html.replace("__TEXT_SECTION__",  text_section_js(text_nodes, style))
-    html = html.replace("__ANIM__",          animation_js(scene.animation))
-    html = html.replace("__USE_BLOOM__",     "true" if glow else "false")
+    html = html.replace("__BG__",             scene.background)
+    html = html.replace("__PRESET_LIGHTS__",  _preset_lights_js(lighting, shadows))
+    html = html.replace("__ACCENT_LIGHTS__",  _accent_lights_js(scene))
+    html = html.replace("__OBJECTS__",        objects_js(scene, ctx))
+    html = html.replace("__TEXT_SECTION__",   _text_jobs_js(ctx.text_jobs, style))
+    html = html.replace("__ANIM__",           animation_js(scene.animation))
+    html = html.replace("__USE_BLOOM__",      "true" if glow else "false")
     html = html.replace("__BLOOM_STRENGTH__", str(float(glow_strength)))
-    html = html.replace("__USE_SHADOWS__",   "true" if shadows else "false")
+    html = html.replace("__USE_SHADOWS__",    "true" if shadows else "false")
     return html
 
 

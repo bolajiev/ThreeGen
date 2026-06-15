@@ -521,14 +521,72 @@ class Text3DNode(BaseModel):
         return out
 
 
+LAYOUT_TYPES = {"none", "row", "column", "stack", "grid"}
+
+
+class GroupNode(BaseModel):
+    """A group of child nodes with optional layout and group-level transform."""
+    type: Literal["group"] = "group"
+    layout: str = "none"
+    gap: float = 0.2
+    cols: int = 3
+    position: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
+    rotation: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
+    scale: List[float] = Field(default_factory=lambda: [1.0, 1.0, 1.0])
+    children: List[Any] = Field(default_factory=list)
+
+    @field_validator("layout")
+    @classmethod
+    def _layout(cls, v: Any) -> str:
+        v = str(v).lower().strip()
+        return v if v in LAYOUT_TYPES else "none"
+
+    @field_validator("gap")
+    @classmethod
+    def _gap(cls, v: Any) -> float:
+        try:
+            return _clamp(float(v), 0.0, 20.0)
+        except Exception:
+            return 0.2
+
+    @field_validator("cols")
+    @classmethod
+    def _cols(cls, v: Any) -> int:
+        try:
+            return max(1, min(int(v), 20))
+        except Exception:
+            return 3
+
+    @field_validator("position", "rotation", "scale")
+    @classmethod
+    def _vec3(cls, v: Any, info) -> List[float]:
+        fill = 1.0 if info.field_name == "scale" else 0.0
+        out: List[float] = []
+        try:
+            for x in list(v)[:3]:
+                out.append(float(x))
+        except Exception:
+            out = []
+        while len(out) < 3:
+            out.append(fill)
+        return out
+
+    @field_validator("children", mode="before")
+    @classmethod
+    def _children(cls, v: Any) -> List[Any]:
+        return [_parse_scene_item(c) for c in v] if isinstance(v, list) else []
+
+
 def _parse_scene_item(v: Any) -> Any:
     """Parse a dict (or existing model) into the correct scene node type."""
-    if isinstance(v, (Obj, LayoutStack, LayoutRow, LayoutGrid, ExtrudeNode, Text3DNode)):
+    if isinstance(v, (Obj, LayoutStack, LayoutRow, LayoutGrid, ExtrudeNode, Text3DNode, GroupNode)):
         return v
     if not isinstance(v, dict):
         return Obj()
     t = v.get("type", "")
     try:
+        if t == "group":
+            return GroupNode(**v)
         if t == "stack":
             return LayoutStack(**v)
         if t == "row":
@@ -660,7 +718,7 @@ TEMPLATES: Dict[str, Any] = {
 
 class Scene(BaseModel):
     background: str = "#0b0e14"
-    objects: List[Union[Obj, LayoutStack, LayoutRow, LayoutGrid, ExtrudeNode, Text3DNode]] = Field(default_factory=list)
+    objects: List[Union[Obj, LayoutStack, LayoutRow, LayoutGrid, ExtrudeNode, Text3DNode, GroupNode]] = Field(default_factory=list)
     lights: List[Light] = Field(default_factory=list)
     animation: Animation = Field(default_factory=Animation)
 
