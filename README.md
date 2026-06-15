@@ -57,7 +57,7 @@ Runs on **Qwen2.5-Coder-3B-Instruct** — a 3-billion-parameter model — on a s
 
 Demo video: [https://youtu.be/1NUB0DOGgcA](https://youtu.be/1NUB0DOGgcA)
 
-Social post: [I'll paste the X link]
+Social post: [https://x.com/i/status/2066608249064030439](https://x.com/i/status/2066608249064030439)
 
 ## How it works (technical)
 
