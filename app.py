@@ -174,8 +174,8 @@ def _build_theme():
         neutral_hue=gr.themes.colors.slate,
         font=[gr.themes.GoogleFont("Inter"), "ui-sans-serif", "system-ui", "sans-serif"],
         font_mono=[gr.themes.GoogleFont("JetBrains Mono"), "ui-monospace", "monospace"],
-        spacing_size=gr.themes.sizes.md,
-        radius_size=gr.themes.sizes.md,
+        spacing_size=gr.themes.sizes.spacing_md,
+        radius_size=gr.themes.sizes.radius_md,
     ).set(
         # Page / body
         body_background_fill="#06060e",
